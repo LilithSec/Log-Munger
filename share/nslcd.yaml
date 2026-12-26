@@ -77,8 +77,8 @@ vars_templated:
   # "error reading from client: Operation timed out" -- the socket to the NSS
   # or PAM module, not to LDAP.
   NSLCD_CLIENT_IO: '[% NSLCD_PREFIX %]error (?<nslcd_io_direction>reading from|writing to) client: (?<nslcd_error>[% GREEDYDATA %])'
-  # "version 0.9.12 starting" / "version 0.9.12 NSLCD_STARTED" -- the startup
-  # banner, which carries no session id.
+  # "version 0.9.12 starting" / "version 0.9.12 started" -- the startup banner,
+  # which carries no session id.
   NSLCD_VERSION: 'version (?<nslcd_version>[% NOTSPACE %]) (?<nslcd_state>starting|started)(?: [% GREEDYDATA %])?'
   # "accepting connections" / "caught signal SIGTERM (15), shutting down" and
   # the rest of the lifecycle chatter.

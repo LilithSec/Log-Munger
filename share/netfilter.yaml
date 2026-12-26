@@ -8,8 +8,8 @@
 #      and the "IN=..." blob (nf_kv), and
 #   2. kv-decompose the blob into nf_* fields.
 #
-# Flag tokens that have no "=" (DF, SYN, URGP=0 aside) are naturally skipped
-# by the kv splitter, which is fine.
+# Flag tokens that have no "=", such as DF and SYN, are naturally skipped by the
+# kv splitter, which is fine.
 includes:
 - base
 vars_templated:

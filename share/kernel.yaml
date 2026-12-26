@@ -208,11 +208,8 @@ vars_templated:
   KERNEL_FBSD_SWAPKILL: 'pid (?<kernel_pid>[% INT %]) \((?<kernel_comm>[^)]+)\), jid (?<kernel_jid>[% INT %]), uid (?<kernel_uid>[% INT %]), was killed: (?<kernel_kill_reason>[% GREEDYDATA %])'
   # swap allocation failure: "swp_pager_getswapspace(16): failed"
   #
-  # The function is swp_pager_getswapspace, not swap_pager_ -- vm/swap_pager.c
-  # abbreviates the prefix on its internal routines. This read "swap_pager_"
-  # until it was checked against a real log, which no FreeBSD host has ever
-  # emitted, so the pattern could not fire; its test asserted the same wrong
-  # spelling and passed regardless.
+  # The function really is swp_pager_getswapspace and not swap_pager_getswapspace:
+  # vm/swap_pager.c abbreviates the prefix on its internal routines.
   KERNEL_FBSD_SWAPFAIL: 'swp_pager_getswapspace\((?<kernel_swap_count>[% INT %])\): failed(?: [% GREEDYDATA %])?'
   # "swap_pager: out of swap space"
   #
@@ -1362,10 +1359,9 @@ rules:
             kernel_martian_src_ip: '10.0.0.1'
             kernel_martian_iface: 'eth0'
         # [Linux] KERNEL_LINUX_LL_HEADER, the continuation line of the martian
-        # above. Only raw captures are asserted here: splitting the header into
-        # its two MACs is decompose's job and rewriting them into colon form is
-        # convert's, and neither has run at this point. The decompose test
-        # above covers the split, and t/rule_gaps.t covers the pair end to end.
+        # above. result has the header as it was logged. enriched has it once
+        # decompose has split it into its two MACs and convert has rewritten
+        # those into colon form.
         - string: 'll header: 00000000: ff ff ff ff ff ff c4 d8 d5 3b 8c 4b 08 00'
           enriched:
             kernel_ll_dst_mac: 'ff:ff:ff:ff:ff:ff'

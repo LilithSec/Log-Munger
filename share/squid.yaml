@@ -22,7 +22,7 @@ vars:
   SQUID_QS: '[^"]*'
 vars_templated:
   SQUID_ACCESS: '(?<squid_timestamp>[% NUMBER %]) +(?<squid_elapsed>[% INT %]) (?<squid_client_ip>[% IP %]) (?<squid_result_code>[% NOTSPACE %])/(?<squid_status>[% INT %]) (?<squid_bytes>[% INT %]) (?<squid_method>[% WORD %]) (?<squid_url>[% NOTSPACE %]) (?<squid_user>[% NOTSPACE %]) (?<squid_hierarchy>[% NOTSPACE %])/(?<squid_peer>[% NOTSPACE %]) (?<squid_content_type>[% NOTSPACE %])'
-  # The apache-shaped half of squid''s common and combined layouts, up to the
+  # The apache-shaped half of squid's common and combined layouts, up to the
   # byte count. Split out because combined wedges the quoted referrer and
   # user-agent between this and the tail rather than appending them.
   SQUID_HTTP_HEAD: '(?<squid_client_ip>[% IP %]) (?<squid_ident>[% NOTSPACE %]) (?<squid_user>[% NOTSPACE %]) \[(?<squid_timestamp>[% HTTPDATE %])\] "(?<squid_method>[% WORD %]) (?<squid_url>[% NOTSPACE %])(?: HTTP/(?<squid_httpversion>[% NUMBER %]))?" (?<squid_status>[% INT %]) (?<squid_bytes>[% INT %])'

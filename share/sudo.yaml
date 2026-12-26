@@ -58,7 +58,7 @@ vars_templated:
   SUDO_NOT_IN_SUDOERS: '[% SUDO_USER_PAD %](?<sudo_user>[% USERNAME %]) : (?<sudo_error>user NOT in sudoers) ; (?<sudo_kv>[% SUDO_KV_START %][% GREEDYDATA %])'
   # "<user> : command not allowed ; TTY=... ; ..."
   SUDO_COMMAND_NOT_ALLOWED: '[% SUDO_USER_PAD %](?<sudo_user>[% USERNAME %]) : (?<sudo_error>command not allowed) ; (?<sudo_kv>[% SUDO_KV_START %][% GREEDYDATA %])'
-  # "<user> : user NOT allowed to execute '\''...'\'' as root ; TTY=... ; ..."
+  # "<user> : user NOT allowed to execute '...' as root ; TTY=... ; ..."
   # (some distros) -- the reason (including the quoted command + "as <user>")
   # runs up to the " ; TTY=" that starts the kv blob.
   SUDO_NOT_ALLOWED_EXECUTE: '[% SUDO_USER_PAD %](?<sudo_user>[% USERNAME %]) : (?<sudo_error>user NOT allowed to execute [% GREEDYDATA_NO_SEMICOLON %]) ; (?<sudo_kv>[% SUDO_KV_START %][% GREEDYDATA %])'

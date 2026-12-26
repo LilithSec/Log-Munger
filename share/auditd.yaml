@@ -297,19 +297,24 @@ vars_tests:
     negative:
       - 'type=USER_LOGIN msg=audit(1700000000.123:456): pid=1234 uid=0'
       - 'this is not an auditd record'
-  # TEST is what the lookahead decoded from, so a quoted acct shows up as no
-  # match rather than as a wrongly decoded one
+  # Each string is the sub-record, a space, and then the acct again. TEST is that
+  # second copy, which has to be what the lookahead picked out to be decoded. A
+  # quoted acct is not hex, so there is nothing for it to be a copy of and no
+  # match, even when it could pass for hex.
   AUDITD_NESTED_MSG:
-    test_template: '^[% TEST_VAR %]$(?<TEST>)'
+    test_template: '^[% TEST_VAR %] (?<TEST>\k<audit_msg_acct_decoded>)$'
     positive:
-      - string: ' msg=''op=login acct=28696E76616C6964207573657229 res=failed'''
-        result: ''
-      - string: ' msg=''op=login acct="root" res=failed'''
-        result: ''
-      - string: ''
-        result: ''
+      - string: ' msg=''op=login acct=28696E76616C6964207573657229 res=failed'' 28696E76616C6964207573657229'
+        result: '28696E76616C6964207573657229'
+      - string: ' msg=''acct=726F6F74'' 726F6F74'
+        result: '726F6F74'
     negative:
-      - ' msg=''op=login acct="root" res=failed'
+      - ' msg=''op=login acct="root" res=failed'' root'
+      - ' msg=''op=login acct="cafe" res=failed'' cafe'
+      # an odd number of digits is not whole bytes
+      - ' msg=''op=login acct=726F6F7 res=failed'' 726F6F7'
+      # no closing quote
+      - ' msg=''op=login acct=726F6F74 res=failed 726F6F74'
   AUDITD_ENRICHED:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:

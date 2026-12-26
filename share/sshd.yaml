@@ -700,12 +700,12 @@ vars_tests:
 # Look up the source IP.
 geoip:
   - ssh_src_ip
-# Coerce the source port to an integer at runtime additional primitives used
-# above that are not in base.yaml.
+# Additional primitives used above that are not in base.yaml.
 vars:
   # NOTSPACE that also excludes ":" (used to bound a bare function name that is
   # followed by ": ")
   NOTSPACE_NO_COLON: '[^\s:]+'
+# Coerce the ports, pids, and other counts and codes to integers.
 convert:
   ssh_src_port: int
   ssh_dst_port: int

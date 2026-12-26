@@ -27,9 +27,9 @@ vars:
   HUAWEI_V4: '(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)'
 vars_templated:
   # The BSD syslog head a collector prepends, stepped over rather than
-  # captured. The host is \S+ and not [% HOSTNAME %], whose grok heritage
-  # carries a "(?=.{1,255}$)" lookahead that fails on a long line. See
-  # fortinet.yaml for the full reasoning.
+  # captured. The host is \S+ and not [% HOSTNAME %], as the collector may put
+  # something there HOSTNAME does not take. See fortinet.yaml for the full
+  # reasoning.
   HUAWEI_HEAD: '(?:[% SYSLOGTIMESTAMP %] +\S+ +)?'
   # The info-center tag: "%%01SEC/4/ATCKDF(l)[42]". The sequence number appears
   # on only some events. The flag letter says whether the log went to the

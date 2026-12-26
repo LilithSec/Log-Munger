@@ -10,10 +10,10 @@
 # allowed to. That makes it an access log for everything behind it, including
 # services that keep no log of their own.
 #
-# FAIL is the line to watch. Its second word is the reason -- "address" for a
-# no_access/only_from refusal, "libwrap" for a hosts.allow one, "service" for
-# an instance limit -- which separates being turned away from being turned away
-# for the wrong reason.
+# FAIL is the line to watch. Its second word is the reason: "address" for a
+# no_access/only_from refusal, "libwrap" for a hosts.allow one, and others for
+# the limits on how many connections a service takes. That separates a client
+# that was not allowed in from one that was, but found the service full.
 includes:
 - base
 vars_templated:

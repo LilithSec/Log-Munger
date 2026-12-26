@@ -254,9 +254,8 @@ vars_tests:
       - 'openpam_load_module()'
 # Additional primitives used above that are not in base.yaml.
 vars:
-  # A C function name, as OpenPAM reports it. base WORD would do the job but
-  # carries \b anchors on both ends, which do not fire cleanly against the
-  # literal "(" that follows.
+  # A C function name, as OpenPAM reports it. base WORD would do the job, but its
+  # \b anchors add nothing here, with "in " ahead of the name and "()" after it.
   PAM_FUNCTION: '\w+'
 # Look up the remote host from auth failures (empty rhost is skipped by the
 # geoip step).

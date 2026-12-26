@@ -31,10 +31,9 @@ vars_templated:
   # captured. Its presence is a property of the reader rather than of the
   # message, so both shapes have to match.
   #
-  # The host is \S+ rather than [% HOSTNAME %]: that primitive carries grok's
-  # "(?=.{1,255}$)" lookahead, asserting the rest of the line is under 256
-  # characters, so on a longer ledger the head fails to match and the rule
-  # looks for id= where the timestamp is. See fortinet.yaml for the same case.
+  # The host is \S+ rather than [% HOSTNAME %], as the collector may put something
+  # there HOSTNAME does not take. The head would then fail to match and the rule
+  # look for id= where the timestamp is. See fortinet.yaml for the same case.
   SONICWALL_HEAD: '(?:[% SYSLOGTIMESTAMP %] +\S+ +)?'
   # One key=value pair, quoted or not. An unquoted value holds no quote, so a
   # ledger where a client's quote has broken the quoting does not parse as a run
@@ -171,7 +170,7 @@ vars_tests:
       # No collector head, straight off the wire.
       - string: 'id=firewall sn=0017C5C0A63C msg="Land attack dropped"'
         result: 'id=firewall sn=0017C5C0A63C msg="Land attack dropped"'
-      # Over 255 characters, which a [% HOSTNAME %] head would miss.
+      # A ledger that runs to several hundred characters.
       - string: 'Jul 12 12:03:08 fw01 id=firewall sn=0017C5C0A63C time="2026-07-12 12:03:08 UTC" fw=203.0.113.1 pri=1 c=32 m=1096 msg="Anti-Spyware Prevention Alert: ADWARE Gator (Threat Level - High)" sid=280 n=12 src=192.0.2.55:49233:X0 dst=203.0.113.90:80:X1 note="Policy: Gator adware, SID: 280" fw_action="drop"'
         result: 'Jul 12 12:03:08 fw01 id=firewall sn=0017C5C0A63C time="2026-07-12 12:03:08 UTC" fw=203.0.113.1 pri=1 c=32 m=1096 msg="Anti-Spyware Prevention Alert: ADWARE Gator (Threat Level - High)" sid=280 n=12 src=192.0.2.55:49233:X0 dst=203.0.113.90:80:X1 note="Policy: Gator adware, SID: 280" fw_action="drop"'
     negative:

@@ -157,8 +157,6 @@ vars_tests:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
       - string: "anacron[1234]: Job `cron.daily' started"
-        program: 'anacron'
-        program: 'anacron'
         result: "anacron[1234]: Job `cron.daily' started"
       - string: "anacron[1234]: Job `cron.weekly' terminated"
         result: "anacron[1234]: Job `cron.weekly' terminated"

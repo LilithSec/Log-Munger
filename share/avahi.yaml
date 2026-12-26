@@ -6,7 +6,7 @@
 # namespaced with avahi_ .
 #
 # Nearly everything avahi says is about which interfaces and addresses it is
-# answering on, said four ways: joining or leaving the multicast group, an
+# answering on, said three ways: joining or leaving the multicast group, an
 # interface becoming or ceasing to be relevant, and an address record being
 # registered or withdrawn. Together they record what this host has advertised
 # to the local network and when. On a virtualisation or container host, where
