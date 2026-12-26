@@ -22,14 +22,17 @@ vars_templated:
   # the name may hold a "/" of its own, as the reverse zones of RFC 2317 do
   # ("0/25.2.0.192.in-addr.arpa/PTR/IN"), and this is what says where it ends.
   NAMED_CLASS: '(?:IN|CH|HS|ANY|NONE|RESERVED0|CLASS[0-9]+)'
+  # What BIND puts ahead of a message when it is not left to syslog, all of it
+  # optional: its own timestamp (its file log, or print-time), and the category and
+  # severity that print-category and print-severity add ("security: info: ",
+  # "update-security: error: ").
+  NAMED_LOG_HEAD: '(?:(?<dns_log_timestamp>[% MONTHDAY %]-[% MONTH %]-[% YEAR %] [% TIME %]) )?(?:(?<dns_category>(?!(?:critical|error|warning|notice|info|debug|dynamic)\b)[\w-]+): )?(?:(?<dns_severity>critical|error|warning|notice|info|debug(?: \d+)?|dynamic): )?'
   # The head every client-scoped line opens with:
   #   client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): 
-  # and in front of it, all optional: BIND's own timestamp (its file log, or
-  # print-time), the category and severity print-category/print-severity add
-  # ("security: info: ", "update-security: error: "), and after it the view on
-  # a server with more than one ("view internal: "). The address comes first,
-  # so the query name the client sent, which follows, can not move it.
-  NAMED_CLIENT_HEAD: '(?:(?<dns_log_timestamp>[% MONTHDAY %]-[% MONTH %]-[% YEAR %] [% TIME %]) )?(?:(?<dns_category>(?!(?:critical|error|warning|notice|info|debug|dynamic)\b)[\w-]+): )?(?:(?<dns_severity>critical|error|warning|notice|info|debug(?: \d+)?|dynamic): )?client(?: @0x[0-9a-fA-F]+)? (?<dns_client_ip>[% IP %])#(?<dns_client_port>[% INT %])(?: \([% DATA %]\))?: (?:view (?<dns_view>[^:\s]+): )?'
+  # with NAMED_LOG_HEAD in front of it, and after it the view on a server with more
+  # than one ("view internal: "). The address comes first, so the query name the
+  # client sent, which follows, can not move it.
+  NAMED_CLIENT_HEAD: '[% NAMED_LOG_HEAD %]client(?: @0x[0-9a-fA-F]+)? (?<dns_client_ip>[% IP %])#(?<dns_client_port>[% INT %])(?: \([% DATA %]\))?: (?:view (?<dns_view>[^:\s]+): )?'
   # A single BIND9 query-log line. Tolerates the optional "@0x..." client
   # address token and the optional trailing "(server_ip)", which a query carrying an
   # EDNS client subnet follows with "[ECS 198.51.100.0/24/0]".
@@ -117,13 +120,38 @@ vars_templated:
   #   view internal-view: validating example.com/A: no valid signature found
   #   view internal-view:   validating example.com/SOA: no valid signature found
   NAMED_DNSSEC: '(?:view (?<dns_view>[% NOTSPACE_NO_COLON %]): +)?validating (?:@0x[0-9a-fA-F]+: )?(?<dns_query_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_type>[% WORD %]): (?<dns_dnssec_result>[% GREEDYDATA %])'
+  # What was rate limited, and for whom:
+  #   response to 203.0.113.0/24 for example.com IN A  (abcd1234)
+  #   NXDOMAIN responses to 203.0.113.0/24 for example.com  (abcd1234)
+  #   all responses to 203.0.113.0/24
+  # What was being answered comes ahead of "response" when it was not an ordinary
+  # answer, and goes in dns_rrl_answer. Those lines may lack the class or type. A
+  # name BIND no longer has is written "(?)" and is not captured.
+  NAMED_RRL_TARGET: '(?:(?<dns_rrl_answer>[A-Za-z][A-Za-z ]*?) )?(?<dns_rrl_kind>responses?) to (?<dns_rrl_network>[% NOTSPACE %])(?: for (?:\(\?\)|(?<dns_query_name>[% NOTSPACE %]))(?: (?<dns_query_class>[% WORD %])(?: (?<dns_query_type>[% WORD %]))?)?)?(?: [% GREEDYDATA %])?'
   # Response-rate-limiting (RRL) action, e.g.:
   #   client 203.0.113.7#40000 (example.com): rate limit slip response to 203.0.113.0/24 for example.com IN A  (abcd1234)
   #   client 203.0.113.7#40000 (example.com): rate limit drop responses to ...
   #   client 203.0.113.7#40000 (nope.example.com): rate limit drop NXDOMAIN response to 203.0.113.0/24 for example.com  (abcd1234)
-  # What was being answered comes ahead of "response" when it was not an ordinary
-  # answer, and goes in dns_rrl_answer. Those lines may lack the class or type.
-  NAMED_RRL: '[% NAMED_CLIENT_HEAD %]rate limit (?<dns_rrl_action>[% WORD %]) (?:(?<dns_rrl_answer>[A-Za-z][A-Za-z ]*?) )?(?<dns_rrl_kind>responses?) to (?<dns_rrl_network>[% NOTSPACE %])(?: for (?<dns_query_name>[% NOTSPACE %])(?: (?<dns_query_class>[% WORD %])(?: (?<dns_query_type>[% WORD %]))?)?)?(?: [% GREEDYDATA %])?'
+  #
+  # With log-only on, named says what it "would rate limit" and does not. That
+  # leaves a "would" in dns_rrl_log_only, without which the two look alike.
+  NAMED_RRL: '[% NAMED_CLIENT_HEAD %](?:(?<dns_rrl_log_only>would) )?rate limit (?<dns_rrl_action>[% WORD %]) [% NAMED_RRL_TARGET %]'
+  # The same limiting as BIND sums it up in the rate-limit category, once when it
+  # starts on a network, again while it goes on, and when it stops:
+  #   limit responses to 203.0.113.0/24 for example.com IN A  (abcd1234)
+  #   continue limiting NXDOMAIN responses to 203.0.113.0/24 for example.com  (abcd1234)
+  #   stop limiting responses to 203.0.113.0/24 for example.com IN A  (abcd1234)
+  # There is no client on these, only the network. A "*" in front of the last means
+  # BIND stopped keeping track early, to reuse the entry or because it was shutting
+  # down or reloading, rather than the responses having let up.
+  #
+  # With debug logging on there are two more:
+  #   consider limiting response to 203.0.113.0/24 for example.com IN A  (abcd1234)
+  #   prefer all-per-second limiting all responses to 203.0.113.0/24
+  # The first is logged for every response BIND weighs, before it decides, so it is
+  # not a sign of limiting. The second is all-per-second having been hit, which then
+  # goes ahead of the other limits.
+  NAMED_RRL_SUMMARY: '[% NAMED_LOG_HEAD %]\*?(?:(?<dns_rrl_log_only>would) )?(?<dns_rrl_action>limit|continue limiting|stop limiting|consider limiting|prefer all-per-second limiting) [% NAMED_RRL_TARGET %]'
   # Dynamic DNS (DDNS) update, e.g.:
   #   client 192.0.2.9#40000: updating zone 'example.com/IN': adding an RR at 'host.example.com' A 192.0.2.50
   NAMED_DDNS: '[% NAMED_CLIENT_HEAD %]updating zone ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_ddns_op>[% GREEDYDATA %])'
@@ -181,6 +209,31 @@ vars_templated:
   # gated on PROGRAM being named.
   NAMED_MESSAGE: '(?<dns_message>.+)'
 vars_tests:
+  NAMED_LOG_HEAD:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'rate-limit: info: '
+        result: 'rate-limit: info: '
+      - string: '15-Jul-2026 10:00:00.123 rate-limit: info: '
+        result: '15-Jul-2026 10:00:00.123 rate-limit: info: '
+    negative:
+      - 'client 203.0.113.7#40000: '
+  NAMED_RRL_SUMMARY:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'limit responses to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+        result: 'limit responses to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+    negative:
+      - 'client 203.0.113.7#40000 (example.com): rate limit drop response to 203.0.113.0/24'
+  NAMED_RRL_TARGET:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'response to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+        result: 'response to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+      - string: 'all responses to 203.0.113.0/24'
+        result: 'all responses to 203.0.113.0/24'
+    negative:
+      - '203.0.113.0/24 for example.com'
   NAMED_CLASS:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -595,6 +648,7 @@ rules:
       - NAMED_ZONE_LOAD_FAILED
       - NAMED_DNSSEC
       - NAMED_RRL
+      - NAMED_RRL_SUMMARY
       - NAMED_DDNS
       - NAMED_LAME
       - NAMED_FORMAT_ERROR
@@ -627,6 +681,102 @@ rules:
       - NAMED_MESSAGE
     tests:
       positive:
+        - string: 'consider limiting response to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+          program: 'named'
+          result:
+            dns_query_class: 'IN'
+            dns_query_name: 'example.com'
+            dns_query_type: 'A'
+            dns_rrl_action: 'consider limiting'
+            dns_rrl_kind: 'response'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'rate-limit: debug 1: consider limiting NXDOMAIN response to 203.0.113.0/24 for example.com  (abcd1234)'
+          program: 'named'
+          result:
+            dns_category: 'rate-limit'
+            dns_query_name: 'example.com'
+            dns_rrl_action: 'consider limiting'
+            dns_rrl_answer: 'NXDOMAIN'
+            dns_rrl_kind: 'response'
+            dns_rrl_network: '203.0.113.0/24'
+            dns_severity: 'debug 1'
+        - string: 'prefer all-per-second limiting all responses to 203.0.113.0/24'
+          program: 'named'
+          result:
+            dns_rrl_action: 'prefer all-per-second limiting'
+            dns_rrl_answer: 'all'
+            dns_rrl_kind: 'responses'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'limit responses to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+          program: 'named'
+          result:
+            dns_query_class: 'IN'
+            dns_query_name: 'example.com'
+            dns_query_type: 'A'
+            dns_rrl_action: 'limit'
+            dns_rrl_kind: 'responses'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'would limit NXDOMAIN responses to 203.0.113.0/24 for example.com  (abcd1234)'
+          program: 'named'
+          result:
+            dns_query_name: 'example.com'
+            dns_rrl_action: 'limit'
+            dns_rrl_answer: 'NXDOMAIN'
+            dns_rrl_kind: 'responses'
+            dns_rrl_log_only: 'would'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'continue limiting REFUSED error responses to 2001:db8::/56'
+          program: 'named'
+          result:
+            dns_rrl_action: 'continue limiting'
+            dns_rrl_answer: 'REFUSED error'
+            dns_rrl_kind: 'responses'
+            dns_rrl_network: '2001:db8::/56'
+        - string: '*stop limiting responses to 203.0.113.0/24 for (?) IN A  (abcd1234)'
+          program: 'named'
+          result:
+            dns_query_class: 'IN'
+            dns_query_type: 'A'
+            dns_rrl_action: 'stop limiting'
+            dns_rrl_kind: 'responses'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'rate-limit: info: would stop limiting all responses to 203.0.113.0/24'
+          program: 'named'
+          result:
+            dns_category: 'rate-limit'
+            dns_rrl_action: 'stop limiting'
+            dns_rrl_answer: 'all'
+            dns_rrl_kind: 'responses'
+            dns_rrl_log_only: 'would'
+            dns_rrl_network: '203.0.113.0/24'
+            dns_severity: 'info'
+        - string: 'client @0x7f 203.0.113.7#40000 (example.com): would rate limit drop response to 203.0.113.0/24 for example.com IN A  (abcd1234)'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '203.0.113.7'
+            dns_client_port: '40000'
+            dns_query_class: 'IN'
+            dns_query_name: 'example.com'
+            dns_query_type: 'A'
+            dns_rrl_action: 'drop'
+            dns_rrl_kind: 'response'
+            dns_rrl_log_only: 'would'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'client @0x7f 203.0.113.7#40000 (nope.example.com): would rate limit slip NXDOMAIN response to 203.0.113.0/24 for example.com  (abcd1234)'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '203.0.113.7'
+            dns_client_port: '40000'
+            dns_query_name: 'example.com'
+            dns_rrl_action: 'slip'
+            dns_rrl_answer: 'NXDOMAIN'
+            dns_rrl_kind: 'response'
+            dns_rrl_log_only: 'would'
+            dns_rrl_network: '203.0.113.0/24'
         - string: 'client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): query: example.com IN A +E(0)K (192.0.2.1) [ECS 198.51.100.0/24/0]'
           numeric:
             - dns_client_port

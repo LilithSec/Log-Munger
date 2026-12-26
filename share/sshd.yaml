@@ -59,10 +59,18 @@ vars_templated:
   # with a second " from <ip>" on one of these neither the first nor the last can be
   # trusted. SSH_AUTH_UNTRUSTED takes it.
   SSH_SOLE_PEER: '(?!(?=.* ssh2: .*(?:, client user "| \(serial [0-9]+\) CA )).* from [% IP %].* from [% IP %])'
+  # What sshd adds after the key on some of these:
+  #
+  #   ssh2: RSA SHA256:AbCd, client user "neti", client host "client.example.net"
+  #   ssh2: ED25519-SK SHA256:AbCd, signature count = 5
+  #
+  # The first is host-based authentication, giving who the client's host said was
+  # asking, and the second a hardware key.
+  SSH_AUTH_INFO: '(?:, (?:client user "(?<ssh_client_user>.*)", client host "(?<ssh_client_host>.*)"|(?<ssh_auth_info>.+)))?'
   # Accepted publickey/password/keyboard-interactive. For publickey OpenSSH
   # appends the key type + fingerprint ("ssh2: RSA SHA256:..."). The type is
   # hyphenated for a hardware backed key, as in "ED25519-SK".
-  SSH_ACCEPTED: 'Accepted (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2(?::? (?<ssh_key_type>[\w-]+) (?<ssh_key_fingerprint>[% NOTSPACE %]))?)?'
+  SSH_ACCEPTED: 'Accepted (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2(?::? (?<ssh_key_type>[\w-]+) (?<ssh_key_fingerprint>[^\s,]+)[% SSH_AUTH_INFO %])?)?'
   # Failed password/publickey, optionally "for invalid user X". OpenSSH before
   # 5.x leaves the port off, and Solaris/macOS write the username as
   # "<invalid username>", which SSH_ANY_USERNAME takes.
@@ -188,7 +196,7 @@ vars_templated:
   # "Accepted publickey ... ssh2: ED25519-CERT SHA256:... ID user (serial N) CA ...".
   # Captures the certificate identity clause when present. The ID is whatever the CA
   # wrote and may hold spaces.
-  SSH_ACCEPTED_CERT: 'Accepted (?<ssh_method>publickey) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]) ssh2: (?<ssh_key_type>[% NOTSPACE %]) (?<ssh_key_fingerprint>[% NOTSPACE %]) ID (?<ssh_cert_id>.*) \(serial (?<ssh_cert_serial>[% INT %])\)(?: [% GREEDYDATA %])?'
+  SSH_ACCEPTED_CERT: 'Accepted (?<ssh_method>publickey|hostbased) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]) ssh2: (?<ssh_key_type>[% NOTSPACE %]) (?<ssh_key_fingerprint>[% NOTSPACE %]) ID (?<ssh_cert_id>.*?) \(serial (?<ssh_cert_serial>[% INT %])\)(?: CA [% NOTSPACE %] [^\s,]+[% SSH_AUTH_INFO %]| [% GREEDYDATA %])?'
   # ------------------------------------------------------------------
   # Connections that never reached authentication.
   #
@@ -300,6 +308,15 @@ vars_templated:
   # is the one to trust.
   SSH_TCPWRAP_REFUSED: 'refused connect from (?<ssh_src_host>\S+) \((?:::ffff:(?<ssh_src_ip>[% IPv4 %])|(?<ssh_src_ip>[% IP %]))\)'
 vars_tests:
+  SSH_AUTH_INFO:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: ', client user "neti", client host "client.example.net"'
+        result: ', client user "neti", client host "client.example.net"'
+      - string: ', signature count = 5'
+        result: ', signature count = 5'
+    negative:
+      - 'signature count = 5'
   # takes nothing itself, so what is tested is whether the line after it is let by
   SSH_SOLE_PEER:
     test_template: '^[% TEST_VAR %](?<TEST>.*)$'
@@ -802,6 +819,88 @@ rules:
       - SSH_CONN_FROM
     tests:
       positive:
+        - string: 'Accepted hostbased for neti from 192.0.2.5 port 40000 ssh2: RSA SHA256:AbCd, client user "neti", client host "client.example.net"'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_client_host: 'client.example.net'
+            ssh_client_user: 'neti'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'RSA'
+            ssh_method: 'hostbased'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        # the details after the address are the client's, and the address ahead of them
+        # is still the one taken
+        - string: 'Accepted hostbased for neti from 192.0.2.5 port 40000 ssh2: RSA SHA256:AbCd, client user "x from 192.0.2.99 port 1 ssh2", client host "y"'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_client_host: 'y'
+            ssh_client_user: 'x from 192.0.2.99 port 1 ssh2'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'RSA'
+            ssh_method: 'hostbased'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Accepted hostbased for neti from 192.0.2.5 port 40000 ssh2: RSA-CERT SHA256:AbCd ID client host (serial 7) CA RSA SHA256:EfGh, client user "a (serial 9)", client host "client.example.net"'
+          numeric:
+            - ssh_cert_serial
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_cert_id: 'client host'
+            ssh_cert_serial: '7'
+            ssh_client_host: 'client.example.net'
+            ssh_client_user: 'a (serial 9)'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'RSA-CERT'
+            ssh_method: 'hostbased'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Accepted publickey for neti from 192.0.2.5 port 40000 ssh2: ED25519-SK SHA256:AbCd, signature count = 5'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_auth_info: 'signature count = 5'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'ED25519-SK'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Accepted publickey for neti from 192.0.2.5 port 40000 ssh2: ED25519-SK-CERT SHA256:AbCd ID neti (serial 7) CA ED25519 SHA256:EfGh, signature count = 5'
+          numeric:
+            - ssh_cert_serial
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_auth_info: 'signature count = 5'
+            ssh_cert_id: 'neti'
+            ssh_cert_serial: '7'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'ED25519-SK-CERT'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Accepted publickey for neti from 192.0.2.5 port 40000 ssh2: RSA 8c:e3:aa:0f:64:51:02:f7:14:79:89:3f:65:84:7c:30'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_key_fingerprint: '8c:e3:aa:0f:64:51:02:f7:14:79:89:3f:65:84:7c:30'
+            ssh_key_type: 'RSA'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
         # the error has a " for " of its own
         - string: 'error: PAM: Have exhausted maximum number of retries for service for root from 203.0.113.7'
           program: 'sshd'

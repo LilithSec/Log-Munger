@@ -118,21 +118,32 @@ is_deeply(
 	'nginx error line enriches with structured tail'
 );
 
-# nginx cuts a line off at 2048 bytes, so a client can pad one until its own
-# ", client: " is there and nginx's is not. A line that long gives no address
-foreach my $padding ( 100, 1000 ) {
+# nginx cuts a line off at 2048 bytes, and a syslog transport may at 1024, so a
+# client can pad one until its own ", client: " is there and nginx's is not. A line
+# that long gives no address
+foreach my $padding ( 100, 750 ) {
 	my $padded = $error->process_item( 'item' => '2026/07/15 10:00:03 [error] 999#0: *4 user "a'
 			. ( 'a' x $padding )
 			. '" was not found, client: 203.0.113.7, server: example.com' );
 	is( $padded->{'http_error_client_ip'}, '203.0.113.7', "nginx: a line padded by $padding still gives its address" );
 }
-foreach my $padding ( 'a' x 1960, "\x{e9}" x 980 ) {
+foreach my $padding ( 'a' x 860, 'a' x 1960, "\x{e9}" x 980 ) {
 	my $cut = $error->process_item(
 		'item' => '2026/07/15 10:00:03 [error] 999#0: *4 user "' . $padding . ', client: 192.0.2.99, server: x' );
 	ok( defined($cut) && !exists( $cut->{'http_error_client_ip'} ),
 		'nginx: a line long enough to have been cut off gives no address' );
 	like( $cut->{'http_error_message'}, qr/, client: 192\.0\.2\.99, server: x\z/, '...and keeps its text' );
 }
+
+# with nothing quoted ahead of the tail there is nothing of the client's to be
+# planted, so only nginx's own limit applies
+is( $error->process_item(
+		'item' => '2026/07/15 10:00:03 [error] 999#0: *4 upstream timed out, client: 203.0.113.7, server: example.com, '
+			. 'request: "GET /' . ( 'a' x 1500 ) . ' HTTP/1.1"'
+	)->{'http_error_client_ip'},
+	'203.0.113.7',
+	'nginx: a long request still gives its address'
+);
 
 #
 # the two must not reach into each other. Both are gateless, so with only one

@@ -25,7 +25,11 @@ vars_templated:
   # The client is the NAS as named in clients.conf, not the end user. cli is
   # the calling station -- the supplicant's MAC on 802.1X -- and is absent on
   # transports that have no such thing.
-  RADIUS_CLIENT: '(?: \(from client (?<radius_client>[% NOTSPACE %]) port (?<radius_nas_port>[% INT %])(?: cli (?<radius_calling_station>[% NOTSPACE %]))?\))?'
+  #
+  # A login carried inside another request ends in how it got there. For PEAP and
+  # TTLS that is "via TLS tunnel", and the user on that line is the real one, the
+  # outer request often giving only "anonymous".
+  RADIUS_CLIENT: '(?: \(from client (?<radius_client>[% NOTSPACE %]) port (?<radius_nas_port>[% INT %])(?: cli (?<radius_calling_station>[% NOTSPACE %]))?(?: via (?<radius_via>TLS tunnel|proxy to virtual server))?\))?'
   # The "[user/credential]" of the two patterns below.
   RADIUS_ACCOUNT: '\[(?:(?<radius_user>[^\]]*)/(?<radius_credential><(?:via Auth-Type = [^>\]]*|no User-Password attribute|CHAP-Password)>)|(?<radius_user>(?:host/)?[^\]/]*)(?:/(?<radius_credential>[^\]]*))?)\]'
   # "Login OK: [neti/<via Auth-Type = mschap>] (from client wifi port 0)"
@@ -82,6 +86,8 @@ vars_tests:
     positive:
       - string: ' (from client wifi port 0 cli aa-bb-cc-dd-ee-ff)'
         result: ' (from client wifi port 0 cli aa-bb-cc-dd-ee-ff)'
+      - string: ' (from client wifi port 0 via TLS tunnel)'
+        result: ' (from client wifi port 0 via TLS tunnel)'
       - string: ' (from client localhost port 0)'
         result: ' (from client localhost port 0)'
       # the whole clause is optional
@@ -143,6 +149,40 @@ rules:
       - RADIUS_MESSAGE
     tests:
       positive:
+        - string: '(12) Login OK: [neti] (from client wifi port 0 cli aa-bb-cc-dd-ee-ff via TLS tunnel)'
+          numeric:
+            - radius_nas_port
+            - radius_request
+          program: 'radiusd'
+          result:
+            radius_calling_station: 'aa-bb-cc-dd-ee-ff'
+            radius_client: 'wifi'
+            radius_nas_port: '0'
+            radius_request: '12'
+            radius_result: 'OK'
+            radius_user: 'neti'
+            radius_via: 'TLS tunnel'
+        - string: 'Login incorrect (mschap: MS-CHAP2-Response is incorrect): [neti] (from client wifi port 0 via TLS tunnel)'
+          numeric:
+            - radius_nas_port
+          program: 'radiusd'
+          result:
+            radius_client: 'wifi'
+            radius_nas_port: '0'
+            radius_reason: 'mschap: MS-CHAP2-Response is incorrect'
+            radius_result: 'incorrect'
+            radius_user: 'neti'
+            radius_via: 'TLS tunnel'
+        - string: 'Login OK: [neti] (from client wifi port 0 via proxy to virtual server)'
+          numeric:
+            - radius_nas_port
+          program: 'radiusd'
+          result:
+            radius_client: 'wifi'
+            radius_nas_port: '0'
+            radius_result: 'OK'
+            radius_user: 'neti'
+            radius_via: 'proxy to virtual server'
         - string: 'Login OK: [host/pc1.example.com/<via Auth-Type = eap>] (from client wifi port 0 cli aa-bb-cc-dd-ee-ff)'
           numeric:
             - radius_nas_port

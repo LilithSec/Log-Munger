@@ -3,12 +3,17 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
 use File::Temp qw(tempfile);
 
 BEGIN {
 	use_ok('Log::Munger')                 || print "Bail out!\n";
 	use_ok('Log::Munger::LogProcessor')   || print "Bail out!\n";
 }
+
+# test the working tree's rule files rather than whatever copy happens to be
+# installed; without this a stale installed share dir shadows the tree
+$ENV{'LOG_MUNGER_RULES_DIR'} = $FindBin::Bin . '/../share' if ( -d $FindBin::Bin . '/../share' );
 
 #
 # A self-contained rule file exercising gates, patterns, and edge cases with
