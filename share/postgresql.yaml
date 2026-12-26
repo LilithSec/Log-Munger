@@ -23,7 +23,7 @@ includes:
 - base
 vars_templated:
   # The severity words postgres emits, in the order the manual lists them.
-  PGSQL_LEVEL: 'DEBUG[1-5]|INFO|NOTICE|WARNING|ERROR|LOG|FATAL|PANIC|STATEMENT|DETAIL|HINT|CONTEXT'
+  PGSQL_LEVEL: 'DEBUG[1-5]|INFO|NOTICE|WARNING|ERROR|LOG|FATAL|PANIC|STATEMENT|DETAIL|HINT|CONTEXT|QUERY|LOCATION|BACKTRACE'
   # Whatever log_line_prefix produced, stepped over rather than parsed.
   #
   # It may not run past a severity, so what follows it is always the first one
@@ -66,13 +66,16 @@ vars_templated:
   # -- a complete line follows it with a timestamp, a continuation with the
   # tab -- so a lone "[6-4]" says nothing about which kind this is.
   #
+  # A syslog daemon that escapes control characters, rsyslog's default, writes the
+  # tab as "#011".
+  #
   # Listed first among the patterns. A wrapped SQL statement can contain a word
   # like "ERROR: " in its text, and PGSQL_MESSAGE would otherwise read that as
   # the line's severity.
   #
   # Whitespace after the tab is the original statement's own indentation and is
   # left in pgsql_message rather than trimmed.
-  PGSQL_CONTINUATION: '\[(?<pgsql_chunk_group>[% INT %])-(?<pgsql_chunk_index>[% INT %])\] ?\t(?<pgsql_message>[% GREEDYDATA %])'
+  PGSQL_CONTINUATION: '\[(?<pgsql_chunk_group>[% INT %])-(?<pgsql_chunk_index>[% INT %])\] ?(?:\t|#011)(?<pgsql_message>[% GREEDYDATA %])'
 vars_tests:
   PGSQL_SOLE_LEVEL:
     test_template: '^LOG:  (?<TEST>[% TEST_VAR %].*)$'
@@ -185,6 +188,27 @@ rules:
       - PGSQL_MESSAGE
     tests:
       positive:
+        - string: '[6-4] #011           values ($1,$2)'
+          numeric:
+            - pgsql_chunk_group
+            - pgsql_chunk_index
+          program: 'postgres'
+          result:
+            pgsql_chunk_group: '6'
+            pgsql_chunk_index: '4'
+            pgsql_message: '           values ($1,$2)'
+        - string: '[7-1] 2026-07-15 10:00:00 UTC [99] LOCATION:  exec_simple_query, postgres.c:1053'
+          program: 'postgres'
+          result:
+            pgsql_level: 'LOCATION'
+            pgsql_message: 'exec_simple_query, postgres.c:1053'
+            pgsql_prefix: '[7-1] 2026-07-15 10:00:00 UTC [99] '
+        - string: '[7-2] 2026-07-15 10:00:00 UTC [99] QUERY:  SELECT 1'
+          program: 'postgres'
+          result:
+            pgsql_level: 'QUERY'
+            pgsql_message: 'SELECT 1'
+            pgsql_prefix: '[7-2] 2026-07-15 10:00:00 UTC [99] '
         - string: '2026-07-15 10:00:00.123 UTC [1234] neti@mydb FATAL:  password authentication failed for user "neti"'
           program: 'postgresql'
           result:

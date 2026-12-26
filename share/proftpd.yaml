@@ -54,8 +54,8 @@ vars_templated:
   PROFTPD_SESSION: '[% PROFTPD_HEAD %]FTP session (?<proftpd_session_event>opened|closed)\.?(?: [% GREEDYDATA %])?'
   # "SECURITY VIOLATION: root login attempted."
   PROFTPD_SECURITY: '[% PROFTPD_HEAD %]SECURITY VIOLATION: (?<proftpd_violation>[% GREEDYDATA %])'
-  # "Maximum login attempts (3) exceeded"
-  PROFTPD_MAXLOGIN: '[% PROFTPD_HEAD %]Maximum (?<proftpd_limit_kind>login attempts|connections?) \((?<proftpd_limit>[% INT %])\) exceeded(?: [% GREEDYDATA %])?'
+  # "Maximum login attempts (3) exceeded, connection refused"
+  PROFTPD_MAXLOGIN: '[% PROFTPD_HEAD %]Maximum (?<proftpd_limit_kind>login attempts|connections?) \((?<proftpd_limit>[% INT %])\) exceeded(?:,? [% GREEDYDATA %])?'
   # Anything else ProFTPD said about this session. Last resort, so an
   # unrecognised message still arrives with its text and, more to the point,
   # with the client address the head always carries.
@@ -166,6 +166,16 @@ rules:
       - PROFTPD_GENERIC
     tests:
       positive:
+        - string: '192.0.2.1 (scanner.example.net[203.0.113.7]) - Maximum login attempts (3) exceeded, connection refused'
+          numeric:
+            - proftpd_limit
+          program: 'proftpd'
+          result:
+            proftpd_client_host: 'scanner.example.net'
+            proftpd_client_ip: '203.0.113.7'
+            proftpd_limit: '3'
+            proftpd_limit_kind: 'login attempts'
+            proftpd_server: '192.0.2.1'
         - string: '192.0.2.1 (client.example.net[198.51.100.9]) - USER neti: Login successful.'
           program: 'proftpd'
           result:

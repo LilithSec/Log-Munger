@@ -43,12 +43,14 @@ vars_templated:
   OPENVPN_TLS_ERROR: '[% OPENVPN_PEER %] TLS Error: (?<openvpn_tls_error>[% GREEDYDATA %])'
   # "TLS Error: cannot locate HMAC in incoming packet from [AF_INET]203.0.113.7:55340"
   # "TLS Error: incoming packet authentication failed from [AF_INET]203.0.113.7:55340"
+  # "TLS Error: Unroutable control packet received from [AF_INET]203.0.113.7:55340 (si=3 op=P_ACK_V1)"
   #
   # A packet that failed the tls-auth / tls-crypt check, rejected before
   # OpenVPN set up any state for the sender. There is no peer prefix because
   # there is no client instance yet, so the address is taken from the end of
-  # the line. On a port with tls-auth on, this is what a scanner looks like.
-  OPENVPN_TLS_ERROR_FROM: 'TLS Error: (?<openvpn_tls_error>.*?) from \[(?<openvpn_af>[% WORD %])\](?<openvpn_src_ip>[% IP %]):(?<openvpn_src_port>[% INT %])'
+  # the line, or from ahead of the note that ends it. On a port with tls-auth
+  # on, this is what a scanner looks like.
+  OPENVPN_TLS_ERROR_FROM: 'TLS Error: (?<openvpn_tls_error>.*?) from \[(?<openvpn_af>[% WORD %])\](?<openvpn_src_ip>[% IP %]):(?<openvpn_src_port>[% INT %])(?: \((?<openvpn_tls_error_detail>[^)]*)\))?'
   # "203.0.113.7:64480 TLS Auth Error: Auth Username/Password verification failed for peer"
   #
   # The username/password check (auth-user-pass-verify or an auth plugin)
@@ -75,8 +77,9 @@ vars_templated:
   #
   # Has no peer prefix at all -- the PAM helper runs in its own process and
   # does not know which client it is answering for -- so the address has to
-  # come from the surrounding lines.
-  OPENVPN_AUTH_FAILED: 'AUTH-PAM: BACKGROUND: user ''(?<openvpn_auth_user>[^'']*)'' failed to authenticate: (?<openvpn_auth_error>[% GREEDYDATA %])'
+  # come from the surrounding lines. The user is what the client typed and may
+  # hold quotes.
+  OPENVPN_AUTH_FAILED: 'AUTH-PAM: BACKGROUND: user ''(?<openvpn_auth_user>.*)'' failed to authenticate: (?<openvpn_auth_error>[% GREEDYDATA %])'
   # "neti/192.0.2.5:49152 SIGTERM[soft,remote-exit] received,
   #  client-instance exiting"
   # "192.0.2.5:10107 SIGUSR1[soft,connection-reset] received, client-instance restarting"
@@ -194,6 +197,21 @@ rules:
       - OPENVPN_AUTH_FAILED
     tests:
       positive:
+        - string: 'TLS Error: Unroutable control packet received from [AF_INET]203.0.113.7:55340 (si=3 op=P_ACK_V1)'
+          numeric:
+            - openvpn_src_port
+          program: 'openvpn'
+          result:
+            openvpn_af: 'AF_INET'
+            openvpn_src_ip: '203.0.113.7'
+            openvpn_src_port: '55340'
+            openvpn_tls_error: 'Unroutable control packet received'
+            openvpn_tls_error_detail: 'si=3 op=P_ACK_V1'
+        - string: 'AUTH-PAM: BACKGROUND: user ''o''brien'' failed to authenticate: Authentication failure'
+          program: 'openvpn'
+          result:
+            openvpn_auth_error: 'Authentication failure'
+            openvpn_auth_user: 'o''brien'
         - string: '192.0.2.5:49152 TLS: Initial packet from [AF_INET]192.0.2.5:49152, sid=abc123 def456'
           program: 'openvpn'
           result:

@@ -76,7 +76,10 @@ vars_templated:
   # The prose reason comes first and the parenthetical attempt summary last, and
   # only then does the kv blob start. The reason is optional because a bare
   # "Disconnected (auth failed, ...)" is also logged.
-  DOVECOT_LOGIN_DISCONNECTED: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %])(: (?<dovecot_reason>.*?))? \((?<dovecot_abort_reason>[^)]*)\): [% DOVECOT_LOGIN_KV %]'
+  #
+  # The lookahead is for a line with a newline left on it. That can not match, and
+  # without it finding that out takes time cubic in the length of the line.
+  DOVECOT_LOGIN_DISCONNECTED: '(?![^\n]*\n)(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %])(: (?<dovecot_reason>.*?))? \((?<dovecot_abort_reason>[^)]*)\): [% DOVECOT_LOGIN_KV %]'
   # The 2.3.18+ replacement for "Aborted login" / "Disconnected", which adds a
   # machine-readable code after the attempt summary:
   #   imap-login: Login aborted: Connection closed (auth failed, 3 attempts in 16 secs) (auth_failed): user=<x>, method=PLAIN, rip=203.0.113.7, ...
@@ -84,7 +87,7 @@ vars_templated:
   #
   # The reason can hold colons and parentheses of its own, so it is lazy and
   # ends at the first " (summary) (code): " that is followed by the kv tail.
-  DOVECOT_LOGIN_ABORTED: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>Login aborted): (?<dovecot_reason>.*?) \((?<dovecot_abort_reason>[^()]*)\) \((?<dovecot_abort_code>\w+)\): [% DOVECOT_LOGIN_KV %]'
+  DOVECOT_LOGIN_ABORTED: '(?![^\n]*\n)(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>Login aborted): (?<dovecot_reason>.*?) \((?<dovecot_abort_reason>[^()]*)\) \((?<dovecot_abort_code>\w+)\): [% DOVECOT_LOGIN_KV %]'
   # A pre-auth disconnect whose reason is prose with no event word in front:
   #   submission-login: Client has quit the connection (auth failed, 1 attempts in 2 secs): user=<x>, method=LOGIN, rip=203.0.113.7, ...
   #   submission-login: Remote closed connection (auth failed, 1 attempts in 2 secs): user=<x>, ...
@@ -100,7 +103,11 @@ vars_templated:
   # service is the bare protocol, the (user)<pid><session> triplet follows, then
   # the event/reason and a SPACE-separated in=/out=/deleted=/expunged= stats blob
   # captured as dovecot_stats (space-split decompose below).
-  DOVECOT_SESSION_STATS: '(?<dovecot_service>[% WORD %])\((?<dovecot_user>[^)]*)\)<(?<dovecot_pid>[% INT %])><(?<dovecot_session>[^>]*)>: (?<dovecot_event>[% WORD %]): (?<dovecot_reason>.*?) (?:(?<dovecot_stats>in=[% INT %] out=[% INT %][% GREEDYDATA %])|bytes=(?<dovecot_in>[% INT %])/(?<dovecot_out>[% INT %]))'
+  #
+  # The event word is missing on some, and POP3 counts messages rather than bytes:
+  #   imap(neti)<1234><AbC>: Logged out in=100 out=200
+  #   pop3(neti)<1234><AbC>: Disconnected: Logged out top=0/0, retr=1/2048, del=0/3, size=4096
+  DOVECOT_SESSION_STATS: '(?<dovecot_service>[% WORD %])\((?<dovecot_user>[^)]*)\)<(?<dovecot_pid>[% INT %])><(?<dovecot_session>[^>]*)>: (?:(?<dovecot_event>[% WORD %]): )?(?<dovecot_reason>.*?) (?:(?<dovecot_stats>in=[% INT %] out=[% INT %][% GREEDYDATA %])|top=(?<dovecot_top>[% NOTSPACE %]), retr=(?<dovecot_retr>[% NOTSPACE %]), del=(?<dovecot_del>[% NOTSPACE %]), size=(?<dovecot_size>[% INT %])|bytes=(?<dovecot_in>[% INT %])/(?<dovecot_out>[% INT %]))'
   # Aborted pre-auth login, e.g.
   #   imap-login: Aborted login (auth failed, 1 attempts in 2 secs): user=<x>, method=PLAIN, rip=203.0.113.7, ...
   #   pop3-login: Aborted login (tried to use disabled plaintext auth): rip=203.0.113.7, lip=192.0.2.1
@@ -517,6 +524,42 @@ rules:
       - DOVECOT_SERVICE_LEVEL
     tests:
       positive:
+        - string: 'pop3(neti)<1234><AbC>: Disconnected: Logged out top=0/0, retr=1/2048, del=0/3, size=4096'
+          numeric:
+            - dovecot_pid
+          program: 'dovecot'
+          result:
+            dovecot_del: '0/3'
+            dovecot_event: 'Disconnected'
+            dovecot_pid: '1234'
+            dovecot_reason: 'Logged out'
+            dovecot_retr: '1/2048'
+            dovecot_service: 'pop3'
+            dovecot_session: 'AbC'
+            dovecot_size: '4096'
+            dovecot_top: '0/0'
+            dovecot_user: 'neti'
+        - string: 'imap(neti)<1234><AbC>: Logged out in=100 out=200'
+          enriched:
+            dovecot_in: '100'
+            dovecot_out: '200'
+            dovecot_pid: '1234'
+            dovecot_reason: 'Logged out'
+            dovecot_service: 'imap'
+            dovecot_session: 'AbC'
+            dovecot_user: 'neti'
+          numeric:
+            - dovecot_in
+            - dovecot_out
+            - dovecot_pid
+          program: 'dovecot'
+          result:
+            dovecot_pid: '1234'
+            dovecot_reason: 'Logged out'
+            dovecot_service: 'imap'
+            dovecot_session: 'AbC'
+            dovecot_stats: 'in=100 out=200'
+            dovecot_user: 'neti'
         - string: 'imap-login: Login: user=<neti>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.1, mpid=1234, TLS, session=<AbC123>'
           enriched:
             dovecot_event: 'Login'

@@ -438,6 +438,12 @@ sub _geoip_enrich {
 #                  "double" or 'single' quoted (quotes stripped, the separator
 #                  allowed inside them), and pairs are found by scanning for
 #                  key=value shapes rather than by splitting on field_split.
+#                  Adding escaped => true has a backslash inside "double"
+#                  quotes escape what follows it, so \" does not end the
+#                  value. \" and \\ are unescaped and other escapes are kept
+#                  as they are. Only for a source that does escape: with one
+#                  that does not, a value ending in a backslash would run on
+#                  into the pairs after it.
 #     - pattern :: re-match the field against a named var (or inline regexp),
 #                  anchored, and merge its named captures. Options: pattern,
 #                  remove.
@@ -501,6 +507,7 @@ sub _compile_decompose {
 			$c->{'field_split'} = defined( $d->{'field_split'} ) ? $d->{'field_split'} : ' ';
 			$c->{'value_split'} = defined( $d->{'value_split'} ) ? $d->{'value_split'} : '=';
 			$c->{'quoted'}      = ( $d->{'quoted'} ? 1 : 0 );
+			$c->{'escaped'}     = ( $d->{'escaped'} ? 1 : 0 );
 			if ( $c->{'field_split'} eq '' ) { die( '.decompose[' . $int . '].field_split is empty' ); }
 			if ( $c->{'value_split'} eq '' ) { die( '.decompose[' . $int . '].value_split is empty' ); }
 		} elsif ( $type eq 'pattern' ) {
@@ -579,10 +586,14 @@ sub _decompose {
 				# stripped, the field separator allowed inside), else a bareword.
 				# pairs are found by scanning for key=value shapes (value_split
 				# joining key and value) rather than by splitting on field_split.
-				my $vs = quotemeta( $d->{'value_split'} );
-				while ( $value =~ /([\w.\-]+)$vs(?:"([^"]*)"|'([^']*)'|(\S*))/g ) {
+				my $vs            = quotemeta( $d->{'value_split'} );
+				my $double_quoted = $d->{'escaped'} ? qr/(?:[^"\\]|\\.)*+/s : qr/[^"]*/;
+				while ( $value =~ /([\w.\-]+)$vs(?:"($double_quoted)"|'([^']*)'|(\S*))/g ) {
 					my $key = $1;
 					my $val = defined($2) ? $2 : ( defined($3) ? $3 : $4 );
+					if ( $d->{'escaped'} && defined($2) ) {
+						$val =~ s/\\(["\\])/$1/g;
+					}
 					$self->_store_kv_pair( $d, $captures, $key, $val );
 					$extracted = 1;
 				}

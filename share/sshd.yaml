@@ -49,6 +49,16 @@ vars_templated:
   # name is only what it sent. The Accepted patterns keep USERNAME, because there
   # the name is an account that exists.
   SSH_ANY_USERNAME: '.*'
+  # That there is one candidate for the peer's address on a line that goes on to
+  # quote the client after it:
+  #
+  #   Failed hostbased for x from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "x", client host "y"
+  #   Failed publickey for x from 203.0.113.7 port 40000 ssh2: RSA-CERT SHA256:AbCd ID x (serial 0) CA RSA SHA256:AbCd
+  #
+  # The client user, client host, and certificate ID are the client's as well, so
+  # with a second " from <ip>" on one of these neither the first nor the last can be
+  # trusted. SSH_AUTH_UNTRUSTED takes it.
+  SSH_SOLE_PEER: '(?!(?=.* ssh2: .*(?:, client user "| \(serial [0-9]+\) CA )).* from [% IP %].* from [% IP %])'
   # Accepted publickey/password/keyboard-interactive. For publickey OpenSSH
   # appends the key type + fingerprint ("ssh2: RSA SHA256:..."). The type is
   # hyphenated for a hardware backed key, as in "ED25519-SK".
@@ -56,7 +66,7 @@ vars_templated:
   # Failed password/publickey, optionally "for invalid user X". OpenSSH before
   # 5.x leaves the port off, and Solaris/macOS write the username as
   # "<invalid username>", which SSH_ANY_USERNAME takes.
-  SSH_FAILED: 'Failed (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %])(?: port (?<ssh_src_port>[% INT %]))?(?: ssh2)?(?: [% GREEDYDATA %])?'
+  SSH_FAILED: 'Failed [% SSH_SOLE_PEER %](?<ssh_method>[% SSH_AUTH_METHOD %]) for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %])(?: port (?<ssh_src_port>[% INT %]))?(?: ssh2)?(?: [% GREEDYDATA %])?'
   # "Invalid user oracle from 203.0.113.7 port 40000"
   SSH_INVALID_USER: 'Invalid user (?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %])(?: port (?<ssh_src_port>[% INT %]))?(?: [% GREEDYDATA %])?'
   # "Connection closed by 192.0.2.5 port 40000 [preauth]" and the
@@ -100,7 +110,7 @@ vars_templated:
   # OpenSSH writes it as "Disconnecting: Too many authentication failures for
   # root [preauth]", sometimes with no user at all. There is no address on
   # that form; the peer is on the neighbouring lines.
-  SSH_TOO_MANY: '(?:error: |Disconnecting: )?Too many authentication failures(?: for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% USERNAME %]))?(?:\s*;\s*(?<ssh_pam_kv>[% GREEDYDATA %]))?(?: \[(?<ssh_preauth>preauth)\])?'
+  SSH_TOO_MANY: '(?:error: |Disconnecting: )?Too many authentication failures(?: for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[^;]*?))?(?:\s*;\s*(?<ssh_pam_kv>[% GREEDYDATA %]))?(?: \[(?<ssh_preauth>preauth)\])?'
   # "User <user> from <ip> not allowed because not listed in AllowUsers"
   # and "...not in any group" / "...listed in DenyUsers" variants.
   #
@@ -168,12 +178,17 @@ vars_templated:
   # Startup: "Server listening on 0.0.0.0 port 22." (IPv4 or IPv6 bind addr).
   SSH_LISTENING: 'Server listening on (?<ssh_listen_addr>[% NOTSPACE %]) port (?<ssh_listen_port>[% INT %])\.(?: [% GREEDYDATA %])?'
   # MFA: "Postponed publickey for <user> from <ip> port <port> ssh2 [preauth]".
-  SSH_POSTPONED: 'Postponed (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2)?(?: [% GREEDYDATA %])?'
-  # MFA: "Partial authentication for <user> from <ip> port <port> ssh2 [preauth]".
-  SSH_PARTIAL: 'Partial authentication(?: for)? (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2)?(?: [% GREEDYDATA %])?'
+  SSH_POSTPONED: 'Postponed [% SSH_SOLE_PEER %](?<ssh_method>[% SSH_AUTH_METHOD %]) for (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2)?(?: [% GREEDYDATA %])?'
+  # MFA: "Partial publickey for <user> from <ip> port <port> ssh2: ...", and also
+  # "Partial authentication for <user> from <ip> port <port> ssh2 [preauth]".
+  SSH_PARTIAL: 'Partial [% SSH_SOLE_PEER %](?:authentication|(?<ssh_method>[% SSH_AUTH_METHOD %]))(?: for)? (?:(?<ssh_invalid>invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2)?(?: [% GREEDYDATA %])?'
+  # Any of those three with more than one candidate for the peer. The text is kept
+  # and no address is taken from it.
+  SSH_AUTH_UNTRUSTED: '(?<ssh_auth_result>Failed|Postponed|Partial) (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?<ssh_auth_detail>.*)'
   # "Accepted publickey ... ssh2: ED25519-CERT SHA256:... ID user (serial N) CA ...".
-  # Captures the certificate identity clause when present.
-  SSH_ACCEPTED_CERT: 'Accepted (?<ssh_method>publickey) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]) ssh2: (?<ssh_key_type>[% NOTSPACE %]) (?<ssh_key_fingerprint>[% NOTSPACE %]) ID (?<ssh_cert_id>[% NOTSPACE %]) \(serial (?<ssh_cert_serial>[% INT %])\)(?: [% GREEDYDATA %])?'
+  # Captures the certificate identity clause when present. The ID is whatever the CA
+  # wrote and may hold spaces.
+  SSH_ACCEPTED_CERT: 'Accepted (?<ssh_method>publickey) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]) ssh2: (?<ssh_key_type>[% NOTSPACE %]) (?<ssh_key_fingerprint>[% NOTSPACE %]) ID (?<ssh_cert_id>.*) \(serial (?<ssh_cert_serial>[% INT %])\)(?: [% GREEDYDATA %])?'
   # ------------------------------------------------------------------
   # Connections that never reached authentication.
   #
@@ -232,9 +247,12 @@ vars_templated:
   # ever set, which keeps the address in ssh_src_ip where the geoip lookup
   # expects it instead of burying it in a field that is sometimes a name.
   #
+  # The user is whatever the client sent. One of the PAM errors has a " for " of its
+  # own, so it is spelled out.
+  #
   # Solaris and macOS add the local address the connection came in on:
   #   error: PAM: Authentication failure for neti from 203.0.113.7 via 192.0.2.1
-  SSH_PAM_ERROR: 'error: PAM: (?<ssh_pam_error>.*?) for (?:(?<ssh_invalid>illegal|invalid) user )?(?<ssh_user>[% USERNAME %]) from (?:(?<ssh_src_ip>[% IP %])|(?<ssh_src_host>[% HOSTNAME %]))(?: via (?<ssh_dst_ip>[% IP %]))? ?'
+  SSH_PAM_ERROR: 'error: PAM: (?<ssh_pam_error>Have exhausted maximum number of retries for service|.*?) for (?:(?<ssh_invalid>illegal|invalid) user )?(?<ssh_user>[% SSH_ANY_USERNAME %]) from (?:(?<ssh_src_ip>[% IP %])|(?<ssh_src_host>[% HOSTNAME %]))(?: via (?<ssh_dst_ip>[% IP %]))? ?'
   # "error: Bind to port 2222 on 0.0.0.0 failed: Address already in use."
   #
   # A listener that never came up. Its own pattern because the port is the
@@ -267,8 +285,8 @@ vars_templated:
   SSH_ERROR_MESSAGE: '(?<ssh_level>error|fatal): (?<ssh_error>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
   # A packet-level failure after the connection was up:
   #   ssh_dispatch_run_fatal: Connection from 203.0.113.7 port 33738: message authentication code incorrect [preauth]
-  #   ssh_dispatch_run_fatal: Connection from authenticating user root 203.0.113.7 port 33738: Connection corrupted [preauth]
-  SSH_DISPATCH_FATAL: '(?:Fssh_)?ssh_dispatch_run_fatal: Connection from (?:(?<ssh_conn_state>authenticating|invalid) user (?<ssh_user>[% SSH_ANY_USERNAME %]) )?(?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_error>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
+  #   fatal: ssh_dispatch_run_fatal: Connection from authenticating user root 203.0.113.7 port 33738: Connection corrupted [preauth]
+  SSH_DISPATCH_FATAL: '(?:fatal: )?(?:Fssh_)?ssh_dispatch_run_fatal: Connection from (?:(?<ssh_conn_state>authenticating|invalid) user (?<ssh_user>[% SSH_ANY_USERNAME %]) )?(?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_error>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
   # The root refusal from OpenSSH 3.x, still logged by some embedded builds:
   #   ROOT LOGIN REFUSED FROM 203.0.113.7 port 40000 [preauth]
   # A v4 client on a dual-stack socket is logged as ::ffff:203.0.113.7; the
@@ -282,6 +300,23 @@ vars_templated:
   # is the one to trust.
   SSH_TCPWRAP_REFUSED: 'refused connect from (?<ssh_src_host>\S+) \((?:::ffff:(?<ssh_src_ip>[% IPv4 %])|(?<ssh_src_ip>[% IP %]))\)'
 vars_tests:
+  # takes nothing itself, so what is tested is whether the line after it is let by
+  SSH_SOLE_PEER:
+    test_template: '^[% TEST_VAR %](?<TEST>.*)$'
+    positive:
+      - string: 'x from 192.0.2.99 port 1 ssh2 from 203.0.113.7 port 40000 ssh2'
+        result: 'x from 192.0.2.99 port 1 ssh2 from 203.0.113.7 port 40000 ssh2'
+      - string: 'x from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "x", client host "y"'
+        result: 'x from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "x", client host "y"'
+    negative:
+      - 'x from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "a from 192.0.2.99 b", client host "y"'
+  SSH_AUTH_UNTRUSTED:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'Failed hostbased for x from 203.0.113.7 port 40000 ssh2'
+        result: 'Failed hostbased for x from 203.0.113.7 port 40000 ssh2'
+    negative:
+      - 'Accepted hostbased for x from 203.0.113.7 port 40000 ssh2'
   SSH_DISCONNECTING_UNTRUSTED:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -745,6 +780,8 @@ rules:
       - SSH_LISTENING
       - SSH_POSTPONED
       - SSH_PARTIAL
+      # after the three it is the fallback for
+      - SSH_AUTH_UNTRUSTED
       - SSH_KEX_ERROR
       - SSH_NO_NEGOTIATE
       - SSH_BANNER_EXCHANGE
@@ -765,6 +802,92 @@ rules:
       - SSH_CONN_FROM
     tests:
       positive:
+        # the error has a " for " of its own
+        - string: 'error: PAM: Have exhausted maximum number of retries for service for root from 203.0.113.7'
+          program: 'sshd'
+          result:
+            ssh_pam_error: 'Have exhausted maximum number of retries for service'
+            ssh_src_ip: '203.0.113.7'
+            ssh_user: 'root'
+        # the host-based details after the address are the client's as well, so with a
+        # second address on the line there is no telling which is the peer's
+        - string: 'Failed hostbased for neti from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "x from 192.0.2.99 port 1 ssh2", client host "y"'
+          program: 'sshd'
+          result:
+            ssh_auth_detail: 'neti from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "x from 192.0.2.99 port 1 ssh2", client host "y"'
+            ssh_auth_result: 'Failed'
+            ssh_method: 'hostbased'
+        - string: 'Failed hostbased for neti from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd, client user "neti", client host "client.example.net"'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_method: 'hostbased'
+            ssh_src_ip: '203.0.113.7'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Failed publickey for neti from 203.0.113.7 port 40000 ssh2: RSA-CERT SHA256:AbCd ID x from 192.0.2.99 port 1 ssh2 (serial 0) CA RSA SHA256:EfGh'
+          program: 'sshd'
+          result:
+            ssh_auth_detail: 'neti from 203.0.113.7 port 40000 ssh2: RSA-CERT SHA256:AbCd ID x from 192.0.2.99 port 1 ssh2 (serial 0) CA RSA SHA256:EfGh'
+            ssh_auth_result: 'Failed'
+            ssh_method: 'publickey'
+        - string: 'Failed publickey for invalid user x from 192.0.2.99 port 1 ssh2 from 203.0.113.7 port 40000 ssh2: RSA SHA256:AbCd'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_invalid: 'invalid'
+            ssh_method: 'publickey'
+            ssh_src_ip: '203.0.113.7'
+            ssh_src_port: '40000'
+            ssh_user: 'x from 192.0.2.99 port 1 ssh2'
+        - string: 'Partial publickey for neti from 192.0.2.5 port 40000 ssh2: ED25519 SHA256:AbCd'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'neti'
+        - string: 'Accepted publickey for neti from 192.0.2.5 port 54321 ssh2: ED25519-CERT SHA256:AbCd ID neti on laptop (serial 7) CA ED25519 SHA256:EfGh'
+          numeric:
+            - ssh_cert_serial
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_cert_id: 'neti on laptop'
+            ssh_cert_serial: '7'
+            ssh_key_fingerprint: 'SHA256:AbCd'
+            ssh_key_type: 'ED25519-CERT'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '54321'
+            ssh_user: 'neti'
+        - string: 'error: Too many authentication failures for jo smith [preauth]'
+          program: 'sshd'
+          result:
+            ssh_preauth: 'preauth'
+            ssh_user: 'jo smith'
+        - string: 'error: PAM: Authentication failure for illegal user a b from 203.0.113.7'
+          program: 'sshd'
+          result:
+            ssh_invalid: 'illegal'
+            ssh_pam_error: 'Authentication failure'
+            ssh_src_ip: '203.0.113.7'
+            ssh_user: 'a b'
+        - string: 'fatal: ssh_dispatch_run_fatal: Connection from authenticating user root 203.0.113.7 port 33738: Connection corrupted [preauth]'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_conn_state: 'authenticating'
+            ssh_error: 'Connection corrupted'
+            ssh_preauth: 'preauth'
+            ssh_src_ip: '203.0.113.7'
+            ssh_src_port: '33738'
+            ssh_user: 'root'
         - string: 'Accepted publickey for neti from 192.0.2.5 port 54321 ssh2: RSA SHA256:AbCdEf0123456789'
           result:
             ssh_method: 'publickey'

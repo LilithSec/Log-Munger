@@ -56,8 +56,12 @@ vars_templated:
   # " client=evil.example[8.8.8.8]" would be split up and the address looked up.
   POSTFIX_CLEANUP_MESSAGEID: |
     (?<postfix_queueid>[% POSTFIX_QUEUEID %]): (?:message-id=(?:<?(?<postfix_message_id>[% GREEDYDATA_NO_BRACKET %])>?|(?<postfix_message_id>[% GREEDYDATA %]))|resent-message-id=(?:<?(?<postfix_resent_message_id>[% GREEDYDATA_NO_BRACKET %])>?|(?<postfix_resent_message_id>[% GREEDYDATA %])))
+  # "3F8B2A9C1D5E: milter-reject: END-OF-MESSAGE from mail.example.com[192.0.2.5]: 5.7.1 Command rejected; from=<a@b> ..."
+  #
+  # The client, where there is one, is read by the lookahead and stays in
+  # postfix_milter_message as well. Nothing of the sender's comes before it.
   POSTFIX_CLEANUP_MILTER: |
-    (?<postfix_queueid>[% POSTFIX_QUEUEID %]): milter-(?<postfix_milter_result>[% POSTFIX_ACTION %]): (?:(?<postfix_milter_message>.*?); (?<postfix_keyvalue_data>(?:from=<|to=<|proto=).*?)(: (?<postfix_milter_data>[% GREEDYDATA %]))?|(?<postfix_milter_message>.*?); (?<postfix_milter_data>[% GREEDYDATA %]))
+    (?<postfix_queueid>[% POSTFIX_QUEUEID %]): milter-(?<postfix_milter_result>[% POSTFIX_ACTION %]): (?:(?=[A-Z-]+ from [% POSTFIX_CLIENT_INFO %]: )|)(?:(?<postfix_milter_message>.*?); (?<postfix_keyvalue_data>(?:from=<|to=<|proto=).*?)(: (?<postfix_milter_data>[% GREEDYDATA %]))?|(?<postfix_milter_message>.*?); (?<postfix_milter_data>[% GREEDYDATA %]))
   # The trigger is a header or body line the sender wrote and the envelope after
   # the client is the sender's too, so " from <client>; " may be there only once.
   # POSTFIX_CLEANUP_PREPEND_UNTRUSTED takes a line with more.
@@ -203,8 +207,12 @@ vars_templated:
   POSTFIX_PS_DNSBL: |
     (?<postfix_postscreen_violation>[% POSTFIX_PS_VIOLATION %]) rank (?<postfix_postscreen_dnsbl_rank>[% INT %]) for [% POSTFIX_CLIENT_INFO %]
   POSTFIX_PS_NOQUEUE: "[% POSTFIX_SMTPD_NOQUEUE %]\n"
+  # "reject: connect from [192.0.2.5]:49152: all screening ports busy"
+  #
+  # The one postscreen logs with no NOQUEUE in front. The others that turn a client
+  # away for want of room have it, and are POSTFIX_PS_NOQUEUE's.
   POSTFIX_PS_TOOBUSY: |
-    NOQUEUE: reject: CONNECT from [% POSTFIX_CLIENT_INFO %]: (?<postfix_postscreen_toobusy_data>[% GREEDYDATA %])
+    reject: connect from [% POSTFIX_CLIENT_INFO %]: (?<postfix_postscreen_toobusy_data>[% GREEDYDATA %])
   POSTFIX_PS_VIOLATIONS: |
     (?<postfix_postscreen_violation>[% POSTFIX_PS_VIOLATION %])( [% INT %])?( after (?<postfix_postscreen_violation_time>[% NUMBER %]))? from [% POSTFIX_CLIENT_INFO %](( after (?<postfix_smtp_stage>[% POSTFIX_SMTP_STAGE %]))?(: (?<postfix_postscreen_data>[% GREEDYDATA %]))?| in tests (after|before) SMTP handshake)
   POSTFIX_QMGR: |
@@ -220,7 +228,7 @@ vars_templated:
     (?<postfix_queueid>[% POSTFIX_QUEUEID %]): removed( \((?<postfix_removed_reason>[% GREEDYDATA %])\))?
   # The forms a relay is logged in: "host[addr]:port" for a network peer,
   # "host[private/dovecot-lmtp]" for a local socket, and a bare service name such as
-  # "local" or "virtual" for an internal transport.
+  # "local" or "dovecot-lda" for an internal transport.
   #
   # The whole thing is wrapped in a non-capturing group because most users of it
   # embed it mid-pattern. Without the wrapper the top-level alternation binds to
@@ -228,7 +236,7 @@ vars_templated:
   # mx.example.com[192.0.2.5]:25: Connection refused" would match only as far as
   # the port and then fail the anchor.
   POSTFIX_RELAY_INFO: |
-    (?:(?<postfix_relay_hostname>[\w.-]+)?\[((?<postfix_relay_ip>[% IP %])|(?<postfix_relay_service>[% DATA %]))\](:(?<postfix_relay_port>[% INT %]))?|(?<postfix_relay_service>[% WORD %]))
+    (?:(?<postfix_relay_hostname>[\w.-]+)?\[((?<postfix_relay_ip>[% IP %])|(?<postfix_relay_service>[% DATA %]))\](:(?<postfix_relay_port>[% INT %]))?|(?<postfix_relay_service>[\w-]+))
   POSTFIX_SCACHE: |
     [% POSTFIX_SCACHE_LOOKUPS %]|[% POSTFIX_SCACHE_SIMULTANEOUS %]|[% POSTFIX_SCACHE_TIMESTAMP %]|[% POSTFIX_WARNING %]
   POSTFIX_SCACHE_LOOKUPS: |
@@ -1015,6 +1023,8 @@ rules:
         # a client planted in the sender, after a ";"
         - string: '3F8B2A9C1D5E: milter-reject: END-OF-MESSAGE from mail.example.com[192.0.2.5]: 5.7.1 Command rejected; from=<"x; client=z[192.0.2.99] "@b> to=<c@d> proto=ESMTP helo=<[IPv6:2001:db8::1]>'
           enriched:
+            postfix_client_hostname: 'mail.example.com'
+            postfix_client_ip: '192.0.2.5'
             postfix_from: '"x; client=z[192.0.2.99] "@b'
             postfix_helo: '[IPv6:2001:db8::1]'
             postfix_milter_message: 'END-OF-MESSAGE from mail.example.com[192.0.2.5]: 5.7.1 Command rejected'
@@ -1024,6 +1034,8 @@ rules:
             postfix_to: 'c@d'
           program: 'postfix/cleanup'
           result:
+            postfix_client_hostname: 'mail.example.com'
+            postfix_client_ip: '192.0.2.5'
             postfix_keyvalue_data: 'from=<"x; client=z[192.0.2.99] "@b> to=<c@d> proto=ESMTP helo=<[IPv6:2001:db8::1]>'
             postfix_milter_message: 'END-OF-MESSAGE from mail.example.com[192.0.2.5]: 5.7.1 Command rejected'
             postfix_milter_result: 'reject'
@@ -1363,6 +1375,25 @@ rules:
       - POSTFIX_PIPE
     tests:
       positive:
+        - string: '3F8B2A9C1D5E: to=<a@example.com>, relay=dovecot-lda, delay=0.1, delays=0.05/0.01/0/0.04, dsn=2.0.0, status=sent (delivered via dovecot-lda service)'
+          enriched:
+            postfix_delay: '0.1'
+            postfix_delay_before_qmgr: '0.05'
+            postfix_delay_conn_setup: '0'
+            postfix_delay_in_qmgr: '0.01'
+            postfix_delay_transmission: '0.04'
+            postfix_dsn: '2.0.0'
+            postfix_pipe_response: 'delivered via dovecot-lda service'
+            postfix_queueid: '3F8B2A9C1D5E'
+            postfix_relay_service: 'dovecot-lda'
+            postfix_status: 'sent'
+            postfix_to: 'a@example.com'
+          program: 'postfix/pipe'
+          result:
+            postfix_keyvalue_data: 'to=<a@example.com>, relay=dovecot-lda, delay=0.1, delays=0.05/0.01/0/0.04, dsn=2.0.0'
+            postfix_pipe_response: 'delivered via dovecot-lda service'
+            postfix_queueid: '3F8B2A9C1D5E'
+            postfix_status: 'sent'
         - string: '3F8B2A9C1D5E: to=<u@x.com>, relay=dovecot, delay=0.1, status=sent (delivered via dovecot service)'
           enriched:
             postfix_delay: '0.1'
@@ -1424,6 +1455,21 @@ rules:
       - POSTFIX_POSTSCREEN
     tests:
       positive:
+        - string: 'reject: connect from [192.0.2.5]:49152: all screening ports busy'
+          program: 'postfix/postscreen'
+          result:
+            postfix_client_ip: '192.0.2.5'
+            postfix_client_port: '49152'
+            postfix_postscreen_toobusy_data: 'all screening ports busy'
+        - string: 'NOQUEUE: reject: CONNECT from [192.0.2.5]:49152: too many connections'
+          program: 'postfix/postscreen'
+          result:
+            postfix_action: 'reject'
+            postfix_client_ip: '192.0.2.5'
+            postfix_client_port: '49152'
+            postfix_queueid: 'NOQUEUE'
+            postfix_smtp_stage: 'CONNECT'
+            postfix_status_message: 'too many connections'
         - string: 'CONNECT from [192.0.2.5]:26 to [198.51.100.2]:25'
           program: 'postfix/postscreen'
           result:
@@ -2323,8 +2369,8 @@ vars_tests:
   POSTFIX_PS_TOOBUSY:
     test_template: '(?<TEST>[% TEST_VAR %])'
     positive:
-      - string: 'NOQUEUE: reject: CONNECT from mail.example.com[192.0.2.5]: too many connections'
-        result: 'NOQUEUE: reject: CONNECT from mail.example.com[192.0.2.5]: too many connections'
+      - string: 'reject: connect from [192.0.2.5]:49152: all screening ports busy'
+        result: 'reject: connect from [192.0.2.5]:49152: all screening ports busy'
     negative:
       - 'nothing relevant here'
 

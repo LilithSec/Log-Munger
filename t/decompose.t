@@ -256,4 +256,42 @@ my $np  = $npm->process_item( 'item' => { MESSAGE => '{"a":1,"b":{"c":2}}' } );
 is( ref( $np->{'blob'} ), 'HASH', 'json nested, no prefix: decoded structure replaces the source field' );
 is( $np->{'blob'}{'b'}{'c'}, 2, 'json nested, no prefix: structure preserved' );
 
+#
+# kv escaped: a backslash escapes inside double quotes, but only when asked for,
+# since for a source that does not escape, a value ending in one would run on into
+# the pairs after it.
+#
+{
+	foreach my $case (
+		[ 1, 'msg="a \\"b=c\\" d" n=1',  { msg => 'a "b=c" d',  n => '1' }, 'escaped quote kept in the value' ],
+		[ 1, 'msg="C:\\\\x \\n" n=1',     { msg => 'C:\\x \n', n => '1' }, 'only a quote and a backslash are unescaped' ],
+		[ 1, 'msg="C:\\\\" n=1',          { msg => 'C:\\',     n => '1' }, 'an escaped backslash does not escape the quote' ],
+		[ 0, 'user="x\\" ip="192.0.2.1"', { user => 'x\\',   ip => '192.0.2.1' }, 'without it a trailing backslash is just that' ],
+		)
+	{
+		my ( $escaped, $blob, $expected, $name ) = @{$case};
+		my ( $fh, $path ) = tempfile( SUFFIX => '.yaml', UNLINK => 1 );
+		print $fh <<"RULE";
+---
+vars:
+  BLOB: '(?<blob>.+)'
+rules:
+  - name: escaped
+    field: MESSAGE
+    anchored: true
+    patterns:
+      - BLOB
+    decompose:
+      - field: blob
+        type: kv
+        quoted: true
+        escaped: $escaped
+        remove: true
+RULE
+		close($fh);
+		my $processor = Log::Munger->new( 'rules' => [$path] );
+		is_deeply( $processor->process_item( 'item' => { 'MESSAGE' => $blob } ), $expected, 'kv escaped: ' . $name );
+	} ## end foreach my $case (...)
+}
+
 done_testing();

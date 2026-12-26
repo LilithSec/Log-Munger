@@ -184,7 +184,11 @@ Three `type`s:
 | `prefix`      | `''`          | Prepended to each produced key name.                                                                                   |
 | `trim`        | *(none)*      | Characters stripped from each end of a value.                                                                          |
 | `quoted`      | `false`       | Quote-aware mode: a value may be `"double"` or `'single'` quoted (quotes stripped, the separator allowed inside them). |
+| `escaped`     | `false`       | With `quoted`, a backslash inside `"double"` quotes escapes what follows, so `\"` does not end the value. `\"` and `\\` are unescaped. |
 | `remove`      | `false`       | Delete the source field afterwards, if any pairs were found.                                                           |
+
+Only set `escaped` for a source that escapes its values. With one that does not, a value
+ending in a backslash would run on into the pairs after it.
 
 ```yaml
 decompose:

@@ -46,13 +46,15 @@ vars_templated:
   # "Authorization: [SMB2] user [DOM]\[neti] [S-1-5-21-...] at [...]
   #  Remote host [ipv4:192.0.2.5:49152] local host [ipv4:192.0.2.1:445]"
   #
+  # Newer versions open it with "Successful AuthZ: [SMB2,NTLMSSP]" instead.
+  #
   # Logged once a session has been authorized, after the Auth: line that got it
   # there. Carries the SID, which the Auth: line does not. Held to one remote
   # host for the same reason as SAMBA_AUTH.
-  SAMBA_AUTHZ: ' *Authorization: (?!.*\] Remote host \[.*\] Remote host \[)\[(?<samba_auth_service>[^\]]*)\] user [% SAMBA_ACCOUNT %] \[(?<samba_sid>[^\]]*)\] at \[(?<samba_auth_time>[^\]]*)\] Remote host \[(?<samba_remote>[^\]]*)\](?:[ .] *[% GREEDYDATA %])?'
+  SAMBA_AUTHZ: ' *(?:Authorization|Successful AuthZ): (?!.*\] Remote host \[.*\] Remote host \[)\[(?<samba_auth_service>[^\]]*)\] user [% SAMBA_ACCOUNT %] \[(?<samba_sid>[^\]]*)\] at \[(?<samba_auth_time>[^\]]*)\] Remote host \[(?<samba_remote>[^\]]*)\](?:[ .] *[% GREEDYDATA %])?'
   # Either of the above when there is no telling which remote host or status is
   # the real one. The text is kept and neither is taken from it.
-  SAMBA_AUTH_UNTRUSTED: ' *(?<samba_message>(?:Auth|Authorization): [% GREEDYDATA %])'
+  SAMBA_AUTH_UNTRUSTED: ' *(?<samba_message>(?:Auth|Authorization|Successful AuthZ): [% GREEDYDATA %])'
   # The "ipv4:192.0.2.5:49152" form Samba writes a peer as. Used by the
   # decompose below to get at the bare address, since the combined token is no
   # use to a geoip lookup.
@@ -69,7 +71,9 @@ vars_templated:
   SAMBA_NTLM_OK: ' *check_ntlm_password: +[Aa]uthentication for user \[(?<samba_user>[^\]]*)\] -> \[(?<samba_mapped_user>[^\]]*)\](?: -> \[(?<samba_effective_user>[^\]]*)\])? succeeded(?:[,.] *[% GREEDYDATA %])?'
   # "connect to service data initially as user neti (uid=1000, gid=1000)
   #  (pid 1234)"
-  SAMBA_CONNECT: ' *[Cc]onnect(?:ion)? to service (?<samba_service>[% NOTSPACE %]) initially as user (?<samba_user>[% USERNAME %]) \(uid=(?<samba_uid>[% INT %]), *gid=(?<samba_gid>[% INT %])\) \(pid (?<samba_pid>[% INT %])\)(?: [% GREEDYDATA %])?'
+  # "client (ipv4:192.0.2.5:49152) signed connect to service data initially as user
+  #  DOMAIN\neti (uid=1000, gid=1000) (pid 1234)"
+  SAMBA_CONNECT: ' *(?:(?<samba_remote_host>[% NOTSPACE %]) \((?<samba_remote>[^)]*)\) )?(?:signed )?[Cc]onnect(?:ion)? to service (?<samba_service>[% NOTSPACE %]) initially as user (?<samba_user>.+?) \(uid=(?<samba_uid>[% INT %]), *gid=(?<samba_gid>[% INT %])\) \(pid (?<samba_pid>[% INT %])\)(?: [% GREEDYDATA %])?'
   # "Denied connection from  (192.0.2.5)"
   #
   # A host turned away by hosts allow/hosts deny before any account was named.
@@ -273,6 +277,53 @@ rules:
       - SAMBA_DEBUG_MESSAGE
     tests:
       positive:
+        - string: 'Successful AuthZ: [SMB2,NTLMSSP] user [EXAMPLE]\[neti] [S-1-5-21-1-2-3-1000] at [Wed, 15 Jul 2026 10:00:00.000000 UTC] Remote host [ipv4:192.0.2.5:49152] local host [ipv4:192.0.2.1:445]'
+          enriched:
+            samba_auth_service: 'SMB2,NTLMSSP'
+            samba_auth_time: 'Wed, 15 Jul 2026 10:00:00.000000 UTC'
+            samba_domain: 'EXAMPLE'
+            samba_remote: 'ipv4:192.0.2.5:49152'
+            samba_remote_ip: '192.0.2.5'
+            samba_remote_port: '49152'
+            samba_remote_proto: 'ipv4'
+            samba_sid: 'S-1-5-21-1-2-3-1000'
+            samba_user: 'neti'
+          numeric:
+            - samba_remote_port
+          program: 'smbd'
+          result:
+            samba_auth_service: 'SMB2,NTLMSSP'
+            samba_auth_time: 'Wed, 15 Jul 2026 10:00:00.000000 UTC'
+            samba_domain: 'EXAMPLE'
+            samba_remote: 'ipv4:192.0.2.5:49152'
+            samba_sid: 'S-1-5-21-1-2-3-1000'
+            samba_user: 'neti'
+        - string: 'client1 (ipv4:192.0.2.5:49152) signed connect to service data initially as user EXAMPLE\neti (uid=1000, gid=1000) (pid 1234)'
+          enriched:
+            samba_gid: '1000'
+            samba_pid: '1234'
+            samba_remote: 'ipv4:192.0.2.5:49152'
+            samba_remote_host: 'client1'
+            samba_remote_ip: '192.0.2.5'
+            samba_remote_port: '49152'
+            samba_remote_proto: 'ipv4'
+            samba_service: 'data'
+            samba_uid: '1000'
+            samba_user: 'EXAMPLE\neti'
+          numeric:
+            - samba_gid
+            - samba_pid
+            - samba_remote_port
+            - samba_uid
+          program: 'smbd'
+          result:
+            samba_gid: '1000'
+            samba_pid: '1234'
+            samba_remote: 'ipv4:192.0.2.5:49152'
+            samba_remote_host: 'client1'
+            samba_service: 'data'
+            samba_uid: '1000'
+            samba_user: 'EXAMPLE\neti'
         - string: '  Auth: [SMB2,(null)] user [DOMAIN]\[admin] at [Tue, 15 Jul 2026 10:00:00 UTC] with [NTLMv2] status [NT_STATUS_NO_SUCH_USER] workstation [WORKSTATION] remote host [ipv4:192.0.2.5:49152] mapped to [DOMAIN]\[admin]. local host [ipv4:192.0.2.1:445]'
           enriched:
             samba_auth_service: 'SMB2,(null)'

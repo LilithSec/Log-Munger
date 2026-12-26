@@ -16,17 +16,32 @@
 includes:
 - base
 vars_templated:
+  # What the rule did, as ipfw words it. Some name what they act on: the ICMP code
+  # of an "Unreach 13", the rule of a "SkipTo 2000", the port of a "Divert 8668",
+  # or the address of a "Forward to 192.0.2.9". That goes in ipfw_action_arg.
+  IPFW_ACTION: '(?:(?<ipfw_action>Deny|Accept|Refuse|Reject|Reset|Abort|Count|Nat|Reass|UNKNOWN)|(?<ipfw_action>Unreach|Divert|Tee|Pipe|Queue|SkipTo|Skipto|SetFib|SetDscp|SetMark|Altq|Netgraph|Ngtee|Call|Return|Eaction|Forward)(?: to)?(?: (?<ipfw_action_arg>[% NOTSPACE %]))?)'
   # TCP/UDP verdict: "ipfw: 1000 Deny TCP 203.0.113.7:44321 192.0.2.1:22 in via em0".
   # Source/destination are "ip:port"; IPv6 endpoints are bracketed and the
   # brackets are stripped (the v6 literal alone lands in ipfw_src_ip/ipfw_dst_ip).
-  IPFW_VERDICT: 'ipfw: (?<ipfw_rule>[% INT %]) (?<ipfw_action>Deny|Accept|Reject|Unreach|Count|Divert|Pipe|Queue|Nat|Skipto|Reass) (?<ipfw_proto>TCP|UDP) (?:\[(?<ipfw_src_ip>[% IPv6 %])\]|(?<ipfw_src_ip>[% IPv4 %])):(?<ipfw_src_port>[% INT %]) (?:\[(?<ipfw_dst_ip>[% IPv6 %])\]|(?<ipfw_dst_ip>[% IPv4 %])):(?<ipfw_dst_port>[% INT %]) (?<ipfw_direction>in|out) via (?<ipfw_iface>[% NOTSPACE %])(?: [% GREEDYDATA %])?'
+  IPFW_VERDICT: 'ipfw: (?<ipfw_rule>[% INT %]) [% IPFW_ACTION %] (?<ipfw_proto>TCP|UDP) (?:\[(?<ipfw_src_ip>[% IPv6 %])\]|(?<ipfw_src_ip>[% IPv4 %])):(?<ipfw_src_port>[% INT %]) (?:\[(?<ipfw_dst_ip>[% IPv6 %])\]|(?<ipfw_dst_ip>[% IPv4 %])):(?<ipfw_dst_port>[% INT %]) (?<ipfw_direction>in|out) via (?<ipfw_iface>[% NOTSPACE %])(?: [% GREEDYDATA %])?'
   # ICMP verdict (no ports): "ipfw: 1000 Deny ICMP:8.0 203.0.113.7 192.0.2.1 in via em0".
   # The protocol may carry an optional ":type.code" suffix captured into
   # ipfw_icmp_type. Endpoints are bare IPs (bracketed for IPv6).
-  IPFW_ICMP: 'ipfw: (?<ipfw_rule>[% INT %]) (?<ipfw_action>Deny|Accept|Reject|Unreach|Count|Divert|Pipe|Queue|Nat|Skipto|Reass) (?<ipfw_proto>ICMP|ICMPV6|IPV6-ICMP)(?::(?<ipfw_icmp_type>[0-9]+\.[0-9]+))? (?:\[(?<ipfw_src_ip>[% IPv6 %])\]|(?<ipfw_src_ip>[% IPv4 %])) (?:\[(?<ipfw_dst_ip>[% IPv6 %])\]|(?<ipfw_dst_ip>[% IPv4 %])) (?<ipfw_direction>in|out) via (?<ipfw_iface>[% NOTSPACE %])(?: [% GREEDYDATA %])?'
+  IPFW_ICMP: 'ipfw: (?<ipfw_rule>[% INT %]) [% IPFW_ACTION %] (?<ipfw_proto>ICMP|ICMPv6|ICMPV6|IPV6-ICMP)(?::(?<ipfw_icmp_type>[0-9]+\.[0-9]+))? (?:\[(?<ipfw_src_ip>[% IPv6 %])\]|(?<ipfw_src_ip>[% IPv4 %])) (?:\[(?<ipfw_dst_ip>[% IPv6 %])\]|(?<ipfw_dst_ip>[% IPv4 %])) (?<ipfw_direction>in|out) via (?<ipfw_iface>[% NOTSPACE %])(?: [% GREEDYDATA %])?'
   # Limit reached: "ipfw: limit 100 reached on entry 5000".
   IPFW_LIMIT: 'ipfw: limit (?<ipfw_limit>[% INT %]) reached on entry (?<ipfw_limit_entry>[% INT %])(?: [% GREEDYDATA %])?'
 vars_tests:
+  IPFW_ACTION:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'Deny'
+        result: 'Deny'
+      - string: 'Unreach 13'
+        result: 'Unreach 13'
+      - string: 'Forward to 192.0.2.9'
+        result: 'Forward to 192.0.2.9'
+    negative:
+      - 'Dropped'
   IPFW_VERDICT:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -81,6 +96,86 @@ rules:
       - IPFW_LIMIT
     tests:
       positive:
+        - string: 'ipfw: 1000 Unreach 13 TCP 203.0.113.7:44321 192.0.2.1:22 in via em0'
+          numeric:
+            - ipfw_dst_port
+            - ipfw_rule
+            - ipfw_src_port
+          program: 'kernel'
+          result:
+            ipfw_action: 'Unreach'
+            ipfw_action_arg: '13'
+            ipfw_direction: 'in'
+            ipfw_dst_ip: '192.0.2.1'
+            ipfw_dst_port: '22'
+            ipfw_iface: 'em0'
+            ipfw_proto: 'TCP'
+            ipfw_rule: '1000'
+            ipfw_src_ip: '203.0.113.7'
+            ipfw_src_port: '44321'
+        - string: 'ipfw: 1000 SkipTo 2000 UDP 203.0.113.7:53 192.0.2.1:1234 in via em0'
+          numeric:
+            - ipfw_dst_port
+            - ipfw_rule
+            - ipfw_src_port
+          program: 'kernel'
+          result:
+            ipfw_action: 'SkipTo'
+            ipfw_action_arg: '2000'
+            ipfw_direction: 'in'
+            ipfw_dst_ip: '192.0.2.1'
+            ipfw_dst_port: '1234'
+            ipfw_iface: 'em0'
+            ipfw_proto: 'UDP'
+            ipfw_rule: '1000'
+            ipfw_src_ip: '203.0.113.7'
+            ipfw_src_port: '53'
+        - string: 'ipfw: 1000 Reset TCP 203.0.113.7:44321 192.0.2.1:22 in via em0'
+          numeric:
+            - ipfw_dst_port
+            - ipfw_rule
+            - ipfw_src_port
+          program: 'kernel'
+          result:
+            ipfw_action: 'Reset'
+            ipfw_direction: 'in'
+            ipfw_dst_ip: '192.0.2.1'
+            ipfw_dst_port: '22'
+            ipfw_iface: 'em0'
+            ipfw_proto: 'TCP'
+            ipfw_rule: '1000'
+            ipfw_src_ip: '203.0.113.7'
+            ipfw_src_port: '44321'
+        - string: 'ipfw: 1000 Forward to 192.0.2.9:8080 TCP 203.0.113.7:44321 192.0.2.1:80 in via em0'
+          numeric:
+            - ipfw_dst_port
+            - ipfw_rule
+            - ipfw_src_port
+          program: 'kernel'
+          result:
+            ipfw_action: 'Forward'
+            ipfw_action_arg: '192.0.2.9:8080'
+            ipfw_direction: 'in'
+            ipfw_dst_ip: '192.0.2.1'
+            ipfw_dst_port: '80'
+            ipfw_iface: 'em0'
+            ipfw_proto: 'TCP'
+            ipfw_rule: '1000'
+            ipfw_src_ip: '203.0.113.7'
+            ipfw_src_port: '44321'
+        - string: 'ipfw: 1000 Deny ICMPv6:128.0 [2001:db8::1] [2001:db8::2] in via em0'
+          numeric:
+            - ipfw_rule
+          program: 'kernel'
+          result:
+            ipfw_action: 'Deny'
+            ipfw_direction: 'in'
+            ipfw_dst_ip: '2001:db8::2'
+            ipfw_icmp_type: '128.0'
+            ipfw_iface: 'em0'
+            ipfw_proto: 'ICMPv6'
+            ipfw_rule: '1000'
+            ipfw_src_ip: '2001:db8::1'
         # TCP/UDP verdict.
         - string: 'ipfw: 1000 Deny TCP 203.0.113.7:44321 192.0.2.1:22 in via em0'
           numeric:

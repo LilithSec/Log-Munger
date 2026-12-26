@@ -73,8 +73,9 @@ vars_templated:
   #  H=mx.example.net [198.51.100.2] X=TLS1.3 C=\"250 OK\"".
   # The H= here is the far end of an outbound connection rather than an
   # inbound peer, so it captures into exim_dst_ip and cannot share
-  # EXIM_HOST_INFO.
-  EXIM_DELIVERY: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag>=>) (?<exim_recipient>[% NOTSPACE %])(?: R=(?<exim_router>[% NOTSPACE %]))?(?: T=(?<exim_transport>[% NOTSPACE %]))?(?: H=(?:(?<exim_h_host>[% HOSTNAME %]) )?\[(?<exim_dst_ip>[% IP %])\](?::(?<exim_dst_port>[% INT %]))?)?(?: [% GREEDYDATA %])?'
+  # EXIM_HOST_INFO. A cutthrough delivery (>>) and a suppressed one (*>) have the
+  # same shape.
+  EXIM_DELIVERY: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag>=>|>>|\*>) (?<exim_recipient>[% NOTSPACE %])(?: R=(?<exim_router>[% NOTSPACE %]))?(?: T=(?<exim_transport>[% NOTSPACE %]))?(?: H=(?:(?<exim_h_host>[% HOSTNAME %]) )?\[(?<exim_dst_ip>[% IP %])\](?::(?<exim_dst_port>[% INT %]))?)?(?: [% GREEDYDATA %])?'
   # Additional recipient of an already-delivered message: "<msgid> ->
   #  extra@example.net R=... T=...".
   EXIM_ADDITIONAL: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag>->) (?<exim_recipient>[% NOTSPACE %])(?: R=(?<exim_router>[% NOTSPACE %]))?(?: T=(?<exim_transport>[% NOTSPACE %]))?(?: H=(?:(?<exim_h_host>[% HOSTNAME %]) )?\[(?<exim_dst_ip>[% IP %])\](?::(?<exim_dst_port>[% INT %]))?)?(?: [% GREEDYDATA %])?'
@@ -136,7 +137,7 @@ vars_templated:
   # The stage in parens is which TLS call failed, which is what separates a
   # client that hung up mid-handshake from one that could not agree on a
   # cipher or rejected the certificate.
-  EXIM_TLS_ERROR: '[% EXIM_PID %]TLS error on connection from [% EXIM_HOST_INFO %](?: \((?<exim_tls_stage>[^)]*)\))?: (?<exim_tls_error>[% GREEDYDATA %])'
+  EXIM_TLS_ERROR: '[% EXIM_PID %]TLS error on connection from [% EXIM_HOST_INFO %][% EXIM_CONN_INFO %](?: \((?<exim_tls_stage>[^)]*)\))?: (?<exim_tls_error>[% GREEDYDATA %])'
   # "SMTP call from (helo) [203.0.113.7] dropped: too many nonmail commands"
   # "SMTP connection from [203.0.113.7] lost"
   # "SMTP command timeout on connection from (helo) [203.0.113.7]"
@@ -500,6 +501,42 @@ rules:
       - EXIM_UNTRUSTED
     tests:
       positive:
+        - string: '1rABCD-0001Ab-2x >> recipient@example.net R=dnslookup T=remote_smtp H=mx.example.net [198.51.100.2]:25 C="250 OK"'
+          numeric:
+            - exim_dst_port
+          program: 'exim'
+          result:
+            exim_dst_ip: '198.51.100.2'
+            exim_dst_port: '25'
+            exim_flag: '>>'
+            exim_h_host: 'mx.example.net'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_recipient: 'recipient@example.net'
+            exim_router: 'dnslookup'
+            exim_transport: 'remote_smtp'
+        - string: '1rABCD-0001Ab-2x *> recipient@example.net R=dnslookup T=remote_smtp H=mx.example.net [198.51.100.2]'
+          program: 'exim'
+          result:
+            exim_dst_ip: '198.51.100.2'
+            exim_flag: '*>'
+            exim_h_host: 'mx.example.net'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_recipient: 'recipient@example.net'
+            exim_router: 'dnslookup'
+            exim_transport: 'remote_smtp'
+        - string: 'TLS error on connection from (helo) [203.0.113.7]:44884 I=[192.0.2.1]:25 (SSL_accept): error:14094416:SSL routines:ssl3_read_bytes:sslv3 alert certificate unknown'
+          numeric:
+            - exim_local_port
+            - exim_src_port
+          program: 'exim'
+          result:
+            exim_helo: 'helo'
+            exim_local_ip: '192.0.2.1'
+            exim_local_port: '25'
+            exim_src_ip: '203.0.113.7'
+            exim_src_port: '44884'
+            exim_tls_error: 'error:14094416:SSL routines:ssl3_read_bytes:sslv3 alert certificate unknown'
+            exim_tls_stage: 'SSL_accept'
         - string: '1rABCD-0001Ab-2x <= sender@example.com H=mail.example.com [203.0.113.7] P=esmtp S=1234 id=<abc@x>'
           numeric:
             - exim_size

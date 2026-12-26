@@ -52,9 +52,10 @@ vars_templated:
   # A ledger with more than one candidate for an address and no telling which is
   # SonicOS's. The text is kept and nothing is split out of it.
   SONICWALL_UNTRUSTED: '[% SONICWALL_HEAD %](?<sw_unparsed>id=[% GREEDYDATA %])'
-  # address:port:interface, with each part after the address optional.
-  SONICWALL_SRC: '(?<sw_src_ip>[% IPV4NOCAP %])(?::(?<sw_src_port>[% INT %])?)?(?::(?<sw_src_iface>[^:\s]+))?'
-  SONICWALL_DST: '(?<sw_dst_ip>[% IPV4NOCAP %])(?::(?<sw_dst_port>[% INT %])?)?(?::(?<sw_dst_iface>[^:\s]+))?'
+  # address:port:interface:name, with each part after the address optional. The name
+  # is what the address resolved to.
+  SONICWALL_SRC: '(?<sw_src_ip>[% IPV4NOCAP %])(?::(?<sw_src_port>[% INT %])?)?(?::(?<sw_src_iface>[^:\s]+))?(?::(?<sw_src_name>[% NOTSPACE %]))?'
+  SONICWALL_DST: '(?<sw_dst_ip>[% IPV4NOCAP %])(?::(?<sw_dst_port>[% INT %])?)?(?::(?<sw_dst_iface>[^:\s]+))?(?::(?<sw_dst_name>[% NOTSPACE %]))?'
   # Several SonicOS messages name a machine in the message text and carry no
   # src= at all: the flood blacklist add and remove, and the SSO agent notices.
   # This lifts that address into a field of its own.
@@ -311,6 +312,30 @@ rules:
       - SONICWALL_UNTRUSTED
     tests:
       positive:
+        - string: 'id=firewall sn=0006B1000000 time="2026-07-15 10:00:00" fw=192.0.2.1 pri=6 c=262144 m=98 msg="Connection Opened" src=203.0.113.7:49152:X1:scanner.example.net dst=192.0.2.10:443:X0:www.example.com proto=tcp/https'
+          enriched:
+            sw_c: '262144'
+            sw_dst: '192.0.2.10:443:X0:www.example.com'
+            sw_dst_iface: 'X0'
+            sw_dst_ip: '192.0.2.10'
+            sw_dst_name: 'www.example.com'
+            sw_dst_port: '443'
+            sw_fw: '192.0.2.1'
+            sw_id: 'firewall'
+            sw_m: '98'
+            sw_msg: 'Connection Opened'
+            sw_offender_ip: '203.0.113.7'
+            sw_pri: '6'
+            sw_proto: 'tcp/https'
+            sw_sn: '0006B1000000'
+            sw_src: '203.0.113.7:49152:X1:scanner.example.net'
+            sw_src_iface: 'X1'
+            sw_src_ip: '203.0.113.7'
+            sw_src_name: 'scanner.example.net'
+            sw_src_port: '49152'
+            sw_time: '2026-07-15 10:00:00'
+          result:
+            sw_kv: 'id=firewall sn=0006B1000000 time="2026-07-15 10:00:00" fw=192.0.2.1 pri=6 c=262144 m=98 msg="Connection Opened" src=203.0.113.7:49152:X1:scanner.example.net dst=192.0.2.10:443:X0:www.example.com proto=tcp/https'
         - string: 'Jul 12 04:02:11 fw01 id=firewall sn=0017C5C0A63C time="2026-07-12 04:02:11 UTC" fw=203.0.113.1 pri=1 c=32 m=606 msg="Back Orifice attack dropped" n=2 src=203.0.113.66:31337:X1 dst=192.0.2.10:31337:X0'
           enriched:
             sw_c: '32'

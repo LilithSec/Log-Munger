@@ -52,13 +52,16 @@ vars_templated:
   #
   # A health check changing its mind. Not traffic, but it is the line that
   # explains a sudden change in the traffic lines around it.
+  # A check above layer 4 also gives the code the server answered with, as
+  # "..., reason: Layer7 wrong status, code: 503, info: ...".
+  #
   # The reason stops at the next comma and the check duration at the sentence's
   # full stop, rather than either being a lazy run of anything. Every clause
   # after the state is optional and the line ends in free text, so a lazy
   # reason could satisfy the whole pattern by growing just far enough for the
   # trailing catch-all to take over -- which it does, swallowing the info and
   # duration clauses on the way and leaving both unset.
-  HAPROXY_SERVER_STATE: 'Server (?<haproxy_backend>[^/\s]+)/(?<haproxy_server>[% NOTSPACE %]) is (?<haproxy_server_state>UP|DOWN)(?:, reason: (?<haproxy_state_reason>[^,]*))?(?:, info: "(?<haproxy_state_info>[^"]*)")?(?:, check duration: (?<haproxy_check_duration>[^.,\s]+))?[.,]?(?: [% GREEDYDATA %])?'
+  HAPROXY_SERVER_STATE: 'Server (?<haproxy_backend>[^/\s]+)/(?<haproxy_server>[% NOTSPACE %]) is (?<haproxy_server_state>UP|DOWN)(?:, reason: (?<haproxy_state_reason>[^,]*))?(?:, code: (?<haproxy_check_code>[% INT %]))?(?:, info: "(?<haproxy_state_info>[^"]*)")?(?:, check duration: (?<haproxy_check_duration>[^.,\s]+))?[.,]?(?: [% GREEDYDATA %])?'
   # "backend backend1 has no server available!"
   # "proxy backend1 has no server available!"
   HAPROXY_NO_SERVER: '(?:backend|proxy) (?<haproxy_backend>[% NOTSPACE %]) has no server available!(?: [% GREEDYDATA %])?'
@@ -147,6 +150,16 @@ rules:
       - HAPROXY_CONNECT
     tests:
       positive:
+        - string: 'Server backend/server1 is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 2ms. 1 active and 0 backup servers left. 0 sessions active, 0 requeued, 0 remaining in queue.'
+          program: 'haproxy'
+          result:
+            haproxy_backend: 'backend'
+            haproxy_check_code: '503'
+            haproxy_check_duration: '2ms'
+            haproxy_server: 'server1'
+            haproxy_server_state: 'DOWN'
+            haproxy_state_info: 'Service Unavailable'
+            haproxy_state_reason: 'Layer7 wrong status'
         - string: '192.0.2.5:49152 [15/Jul/2026:10:00:00.123] http-in backend1/server1 0/0/1/2/3 200 1234 - - ---- 1/1/0/0/0 0/0 "GET /path HTTP/1.1"'
           program: 'haproxy'
           result:

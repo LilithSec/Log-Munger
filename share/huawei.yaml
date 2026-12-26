@@ -44,11 +44,13 @@ vars_templated:
   # "(" leading to one is VRP's, which keeps the account out of hw_text.
   HUAWEI: '[% HUAWEI_HEAD %][% HUAWEI_TAG %]: *(?<hw_text>.*?)(?: *\((?<hw_kv>(?:[^()]*, )?UserName=.*|[^()]*=[^()]*)\))? *$'
   # The address a few events name in the sentence instead of the pair list: the
-  # VRRP authentication failure and the blacklist notices. Scoped to one field
+  # VRRP authentication failure and the blacklist notices. Only those, as an
+  # address in some other sentence need not be the far end. The DHCP client
+  # notices give the one the switch itself was leased. Scoped to one field
   # the switch itself wrote, so it is not a cross-field reach into text a
   # client controls. A pattern decompose is anchored, so the tail has to be
   # consumed as well as the run up to the address.
-  HUAWEI_TEXT_IP: '.*?\b(?<hw_text_ip>[% HUAWEI_V4 %])\b.*'
+  HUAWEI_TEXT_IP: '(?:.*?\bauthentication from (?<hw_text_ip>[% HUAWEI_V4 %])\b.*|(?<hw_text_ip>[% HUAWEI_V4 %]) is .*\bblacklist\b.*)'
   # The interface some DHCP client notices name in the sentence rather than in
   # an InterfaceName= pair.
   HUAWEI_TEXT_IFACE: '.*?\b[Ii]nterface (?<hw_text_iface>\S+?)\.?(?: |$).*'
@@ -478,6 +480,22 @@ rules:
       - HUAWEI
     tests:
       positive:
+        # the address the switch was leased is its own, not an offender's
+        - string: '%%01DHCP/4/GETIP(l): The interface Vlanif100 has acquired ip address 192.168.1.50 successfully.'
+          enriched:
+            hw_flag: 'l'
+            hw_iface: 'Vlanif100'
+            hw_mnemonic: 'GETIP'
+            hw_module: 'DHCP'
+            hw_severity: '4'
+            hw_text: 'The interface Vlanif100 has acquired ip address 192.168.1.50 successfully.'
+            hw_text_iface: 'Vlanif100'
+          result:
+            hw_flag: 'l'
+            hw_mnemonic: 'GETIP'
+            hw_module: 'DHCP'
+            hw_severity: '4'
+            hw_text: 'The interface Vlanif100 has acquired ip address 192.168.1.50 successfully.'
         - string: 'Jul 12 08:15:50 sw01 %%01SSH/4/LOGIN_FAIL_PWD_ERR(l): The user failed to log in because of a wrong password. (UserName=admin, IPAddress=203.0.113.7, Times=3)'
           enriched:
             hw_IPAddress: '203.0.113.7'

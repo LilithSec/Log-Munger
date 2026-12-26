@@ -52,9 +52,16 @@ vars_templated:
   # first value it sees for a key, which is the forged one, so a ban or a geoip
   # lookup lands on an address the attacker picked. The lookaheads take the
   # LAST LocalAddress and RemoteAddress instead, which is what Asterisk itself
-  # wrote after the client-supplied fields. Because they are captured here
-  # first, the decompose leaves them alone.
-  ASTERISK_SECURITY: '[% ASTERISK_PREFIX %](?=.*,LocalAddress="(?<asterisk_LocalAddress>[^"]*)")?(?=.*,RemoteAddress="(?<asterisk_RemoteAddress>[^"]*)")?(?<asterisk_security_kv>SecurityEvent=[% GREEDYDATA %])'
+  # wrote after those two. Because they are captured here first, the decompose
+  # leaves them alone.
+  #
+  # The last is only Asterisk's on the events that end in nothing of the
+  # client's, which are the ones named below. The rest go on to a Response, a
+  # ReceivedHash, or the like after the address, and one of those can hold a
+  # RemoteAddress too. For them, a line with more than one of either address is
+  # left to the catch-all, which takes no address. So is any line holding a key
+  # that would pass for one of the fields the address is split into.
+  ASTERISK_SECURITY: '[% ASTERISK_PREFIX %](?:(?=SecurityEvent="(?:FailedACL|InvalidAccountID|SessionLimit|MemoryLimit|LoadAverageLimit|SuccessfulAuth|UnexpectedAddress|ChallengeSent)")|(?!.*RemoteAddress=.*RemoteAddress=)(?!.*LocalAddress=.*LocalAddress=))(?!.*\b(?:src|dst)_(?:family|proto|ip|port)=)(?=.*,LocalAddress="(?<asterisk_LocalAddress>[^"]*)")?(?=.*,RemoteAddress="(?<asterisk_RemoteAddress>[^"]*)")?(?<asterisk_security_kv>SecurityEvent=[% GREEDYDATA %])'
   # "IPV4/UDP/192.168.15.4/55024". RemoteAddress is the peer and becomes
   # asterisk_src_ip so it geoips and lines up with the _src_ip other rule files
   # use; LocalAddress is this host and becomes asterisk_dst_ip.
@@ -94,16 +101,24 @@ vars_templated:
   #
   # The first is chan_sip, the other two pjsip. The older pjsip form puts the
   # endpoint in front rather than naming the caller.
-  ASTERISK_EXTENSION_NOT_FOUND: '[% ASTERISK_PREFIX %](?:(?<asterisk_endpoint>[^:\s]+): )?Call (?:from ''(?<asterisk_caller>[^'']*)'' )?\((?:(?<asterisk_src_proto>[A-Za-z]+):)?(?:\[(?<asterisk_src_ip>[% IP %])\]|(?<asterisk_src_ip>[% IP %])):(?<asterisk_src_port>[% INT %])\) to extension ''(?<asterisk_extension>[^'']*)'' rejected because extension not found in context ''(?<asterisk_context>[^'']*)''\.?'
+  #
+  # The caller and the extension are the client's, are on either side of the
+  # address, and may hold quotes. A line with more than one "<address>) to
+  # extension '" is left to the catch-all.
+  ASTERISK_EXTENSION_NOT_FOUND: '[% ASTERISK_PREFIX %](?!.*\) to extension ''.*\) to extension '')(?:(?<asterisk_endpoint>[^:\s]+): )?Call (?:from ''(?<asterisk_caller>.*?)'' )?\((?:(?<asterisk_src_proto>[A-Za-z]+):)?(?:\[(?<asterisk_src_ip>[% IP %])\]|(?<asterisk_src_ip>[% IP %])):(?<asterisk_src_port>[% INT %])\) to extension ''(?<asterisk_extension>.*)'' rejected because extension not found in context ''(?<asterisk_context>[^'']*)''\.?'
   # IAX2 authentication failures:
   #   Host 203.0.113.7 failed to authenticate as 'trunk1'
   #   Host 203.0.113.7 failed MD5 authentication for 'trunk1' (e7df7cd2... != 53ac4bc4...)
   #   No registration for peer 'trunk1' (from 203.0.113.7)
-  ASTERISK_IAX_AUTH_FAILED: '[% ASTERISK_PREFIX %](?:Host (?<asterisk_src_ip>[% IP %]) failed (?:to authenticate as|MD5 authentication for) ''(?<asterisk_user>[^'']*)''(?: \([^)]*\))?|No registration for peer ''(?<asterisk_user>[^'']*)'' \(from (?<asterisk_src_ip>[% IP %])\))'
+  #
+  # The name is the client's and may hold quotes. On the first two the address
+  # comes ahead of it, and on the last the address ends the line, so the name is
+  # taken up to the last quote.
+  ASTERISK_IAX_AUTH_FAILED: '[% ASTERISK_PREFIX %](?:Host (?<asterisk_src_ip>[% IP %]) failed (?:to authenticate as|MD5 authentication for) ''(?<asterisk_user>.*)''(?: \([^)]*\))?|No registration for peer ''(?<asterisk_user>.*)'' \(from (?<asterisk_src_ip>[% IP %])\))'
   # Manager (AMI) login failures:
   #   203.0.113.7 failed to authenticate as 'admin'
   #   203.0.113.7 tried to authenticate with nonexistent user 'admin'
-  ASTERISK_MANAGER_AUTH_FAILED: '[% ASTERISK_PREFIX %](?<asterisk_src_ip>[% IP %]) (?:failed to authenticate as|tried to authenticate with nonexistent user) ''(?<asterisk_user>[^'']*)'''
+  ASTERISK_MANAGER_AUTH_FAILED: '[% ASTERISK_PREFIX %](?<asterisk_src_ip>[% IP %]) (?:failed to authenticate as|tried to authenticate with nonexistent user) ''(?<asterisk_user>.*)'''
   # chan_sip's check for a malformed request from a known scanner shape:
   #   hacking attempt detected '203.0.113.7'
   ASTERISK_HACKING_ATTEMPT: '[% ASTERISK_PREFIX %]hacking attempt detected ''(?<asterisk_src_ip>[% IP %])'''
@@ -344,6 +359,144 @@ rules:
       - ASTERISK
     tests:
       positive:
+        # a RemoteAddress planted in the Response, which comes after the real one... left
+        # to the catch-all, which takes no address
+        - string: 'SECURITY[1]: res_security_log.c:114 in security_event_stasis_cb: SecurityEvent="ChallengeResponseFailed",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="1003",SessionID="x",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062",Challenge="1/a",Response="z",RemoteAddress="IPV4/UDP/192.0.2.99/5060",ExpectedResponse=""'
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'security_event_stasis_cb'
+            asterisk_level: 'SECURITY'
+            asterisk_message: 'SecurityEvent="ChallengeResponseFailed",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="1003",SessionID="x",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062",Challenge="1/a",Response="z",RemoteAddress="IPV4/UDP/192.0.2.99/5060",ExpectedResponse=""'
+            asterisk_source_file: 'res_security_log.c'
+            asterisk_source_line: '114'
+            asterisk_thread_id: '1'
+        # one planted in the SessionID of an event that has nothing of the client's after
+        # the address, so the last is the real one
+        - string: 'SECURITY[1]: res_security_log.c:114 in security_event_stasis_cb: SecurityEvent="InvalidAccountID",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="x",SessionID="",LocalAddress="IPV4/UDP/192.0.2.98/5060",RemoteAddress="IPV4/UDP/192.0.2.99/1"",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062"'
+          enriched:
+            asterisk_AccountID: 'x'
+            asterisk_EventTV: '1'
+            asterisk_EventVersion: '1'
+            asterisk_LocalAddress: 'IPV4/UDP/192.0.2.1/5060'
+            asterisk_RemoteAddress: 'IPV4/UDP/203.0.113.7/5062'
+            asterisk_SecurityEvent: 'InvalidAccountID'
+            asterisk_Service: 'PJSIP'
+            asterisk_SessionID: ''
+            asterisk_Severity: 'Error'
+            asterisk_dst_family: 'IPV4'
+            asterisk_dst_ip: '192.0.2.1'
+            asterisk_dst_port: '5060'
+            asterisk_dst_proto: 'UDP'
+            asterisk_function: 'security_event_stasis_cb'
+            asterisk_level: 'SECURITY'
+            asterisk_source_file: 'res_security_log.c'
+            asterisk_source_line: '114'
+            asterisk_src_family: 'IPV4'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_src_port: '5062'
+            asterisk_src_proto: 'UDP'
+            asterisk_thread_id: '1'
+          numeric:
+            - asterisk_dst_port
+            - asterisk_source_line
+            - asterisk_src_port
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_LocalAddress: 'IPV4/UDP/192.0.2.1/5060'
+            asterisk_RemoteAddress: 'IPV4/UDP/203.0.113.7/5062'
+            asterisk_function: 'security_event_stasis_cb'
+            asterisk_level: 'SECURITY'
+            asterisk_security_kv: 'SecurityEvent="InvalidAccountID",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="x",SessionID="",LocalAddress="IPV4/UDP/192.0.2.98/5060",RemoteAddress="IPV4/UDP/192.0.2.99/1"",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062"'
+            asterisk_source_file: 'res_security_log.c'
+            asterisk_source_line: '114'
+            asterisk_thread_id: '1'
+        # a field the address is split into, planted by its own name
+        - string: 'SECURITY[1]: res_security_log.c:114 in security_event_stasis_cb: SecurityEvent="InvalidAccountID",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="x",SessionID="",src_ip="192.0.2.99",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062"'
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'security_event_stasis_cb'
+            asterisk_level: 'SECURITY'
+            asterisk_message: 'SecurityEvent="InvalidAccountID",EventTV="1",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="x",SessionID="",src_ip="192.0.2.99",LocalAddress="IPV4/UDP/192.0.2.1/5060",RemoteAddress="IPV4/UDP/203.0.113.7/5062"'
+            asterisk_source_file: 'res_security_log.c'
+            asterisk_source_line: '114'
+            asterisk_thread_id: '1'
+        # quotes in what the client sent
+        - string: 'NOTICE[1]: res_pjsip_session.c:3000 in new_invite: Call from ''o''brien'' (UDP:203.0.113.7:61470) to extension ''90''11'' rejected because extension not found in context ''default''.'
+          numeric:
+            - asterisk_source_line
+            - asterisk_src_port
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_caller: 'o''brien'
+            asterisk_context: 'default'
+            asterisk_extension: '90''11'
+            asterisk_function: 'new_invite'
+            asterisk_level: 'NOTICE'
+            asterisk_source_file: 'res_pjsip_session.c'
+            asterisk_source_line: '3000'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_src_port: '61470'
+            asterisk_src_proto: 'UDP'
+            asterisk_thread_id: '1'
+        - string: 'NOTICE[1]: res_pjsip_session.c:3000 in new_invite: Call from ''a'' (UDP:192.0.2.99:1) to extension ''b'' (UDP:203.0.113.7:61470) to extension ''1'' rejected because extension not found in context ''default''.'
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'new_invite'
+            asterisk_level: 'NOTICE'
+            asterisk_message: 'Call from ''a'' (UDP:192.0.2.99:1) to extension ''b'' (UDP:203.0.113.7:61470) to extension ''1'' rejected because extension not found in context ''default''.'
+            asterisk_source_file: 'res_pjsip_session.c'
+            asterisk_source_line: '3000'
+            asterisk_thread_id: '1'
+        - string: 'NOTICE[1]: chan_iax2.c:8000 in registry_authrequest: No registration for peer ''x'' (from 192.0.2.99)'' (from 203.0.113.7)'
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'registry_authrequest'
+            asterisk_level: 'NOTICE'
+            asterisk_source_file: 'chan_iax2.c'
+            asterisk_source_line: '8000'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_thread_id: '1'
+            asterisk_user: 'x'' (from 192.0.2.99)'
+        - string: 'NOTICE[1]: chan_iax2.c:8000 in authenticate_verify: Host 203.0.113.7 failed MD5 authentication for ''o''brien'' (e7df != 53ac)'
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'authenticate_verify'
+            asterisk_level: 'NOTICE'
+            asterisk_source_file: 'chan_iax2.c'
+            asterisk_source_line: '8000'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_thread_id: '1'
+            asterisk_user: 'o''brien'
+        - string: 'NOTICE[1]: manager.c:3000 in authenticate: 203.0.113.7 failed to authenticate as ''o''brien'''
+          numeric:
+            - asterisk_source_line
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_function: 'authenticate'
+            asterisk_level: 'NOTICE'
+            asterisk_source_file: 'manager.c'
+            asterisk_source_line: '3000'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_thread_id: '1'
+            asterisk_user: 'o''brien'
         - string: 'SECURITY[101196]: res_security_log.c:114 in security_event_stasis_cb: SecurityEvent="SuccessfulAuth",EventTV="2026-07-01T00:00:25.218-0500",Severity="Informational",Service="PJSIP",EventVersion="1",AccountID="1002",SessionID="4b4cd701",LocalAddress="IPV4/UDP/192.168.15.2/5060",RemoteAddress="IPV4/UDP/192.168.15.4/43185",UsingPassword="1"'
           enriched:
             asterisk_AccountID: '1002'

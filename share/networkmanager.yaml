@@ -27,8 +27,9 @@ vars_templated:
   # "device (wlan0): supplicant interface state: scanning -> authenticating"
   NM_SUPPLICANT_STATE: '[% NM_HEAD %]device \((?<nm_device>[^)]*)\): supplicant (?<nm_supplicant_scope>interface|connection) state: (?<nm_state_from>[% NOTSPACE %]) -> (?<nm_state_to>[% NOTSPACE %])(?: [% GREEDYDATA %])?'
   # "dhcp4 (eth0): state changed new lease, address=192.0.2.50"
+  # "dhcp4 (eth0): state changed new lease, address=192.0.2.50, acd pending"
   # "dhcp4 (eth0): activation: beginning transaction (timeout in 45 seconds)"
-  NM_DHCP: '[% NM_HEAD %]dhcp(?<nm_dhcp_family>[46]) \((?<nm_device>[^)]*)\): (?<nm_dhcp_message>.*?)(?:, address=(?<nm_address>[% IP %]))?'
+  NM_DHCP: '[% NM_HEAD %]dhcp(?<nm_dhcp_family>[46]) \((?<nm_device>[^)]*)\): (?<nm_dhcp_message>.*?)(?:, address=(?<nm_address>[% IP %]))?(?:, acd (?<nm_acd_state>pending|conflict))?'
   # "device (wlan0): Activation: successful, device activated."
   # "device (wlan0): Activation: failed for connection 'home'"
   NM_ACTIVATION: '[% NM_HEAD %]device \((?<nm_device>[^)]*)\): Activation: (?<nm_activation_result>successful|failed)(?:[,:]? *(?<nm_activation_detail>[% GREEDYDATA %]))?'
@@ -124,6 +125,28 @@ rules:
       - NM_PLAIN
     tests:
       positive:
+        - string: '<info>  [1626345600.1234] dhcp4 (eth0): state changed new lease, address=192.0.2.50, acd pending'
+          numeric:
+            - nm_dhcp_family
+          program: 'NetworkManager'
+          result:
+            nm_acd_state: 'pending'
+            nm_address: '192.0.2.50'
+            nm_device: 'eth0'
+            nm_dhcp_family: '4'
+            nm_dhcp_message: 'state changed new lease'
+            nm_level: 'info'
+            nm_timestamp: '1626345600.1234'
+        - string: '<info>  [1626345600.1234] dhcp4 (eth0): state changed no lease'
+          numeric:
+            - nm_dhcp_family
+          program: 'NetworkManager'
+          result:
+            nm_device: 'eth0'
+            nm_dhcp_family: '4'
+            nm_dhcp_message: 'state changed no lease'
+            nm_level: 'info'
+            nm_timestamp: '1626345600.1234'
         - string: '<info>  [1626345600.1234] device (wlan0): state change: config -> ip-config (reason ''none'', sys-iface-state: ''managed'')'
           program: 'NetworkManager'
           result:

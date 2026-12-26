@@ -47,10 +47,16 @@ vars_templated:
   # "HELP" -- is kept whole as http_rawrequest.
   HTTPD_REQUEST_LINE: '(?:(?<http_verb>[% HTTPD_VERB %]) (?:(?<http_request>(?:[^"\\]|\\.)*?) HTTP/(?<http_httpversion>[% NUMBER %])|(?<http_request>(?:[^\s"\\]|\\.)+))|(?<http_rawrequest>[% HTTPD_QS %]))'
   HTTPD_COMMONLOG: '(?<http_clientip>[% HOSTNAMEorIP %]) (?<http_ident>[% NOTSPACE %]) (?<http_auth>[% HTTPD_USER %]) \[(?<http_timestamp>[% HTTPD_TIMESTAMP %])\] "[% HTTPD_REQUEST_LINE %]" (?:(?<http_response>[% NUMBER %])|-) (?:(?<http_bytes>[% NUMBER %])|-)'
+  # An X-Forwarded-For value: "-", or the addresses of the hops.
+  HTTPD_FORWARDED_FOR: '(?:-|[% HTTPD_FORWARDED_HOP %](?: *, *[% HTTPD_FORWARDED_HOP %])*)'
+  HTTPD_FORWARDED_HOP: '(?:unknown|\[?[% IP %]\]?(?::[% INT %])?)'
   # What servers append after the user agent.
   #
   #   nginx's stock "main" format: "$http_x_forwarded_for"
   #   Traefik's CLF: <request count> "<router>" "<backend url>" <duration>ms
+  #
+  # A quoted field is only taken for the first when it reads as one, since a custom
+  # format may put anything there.
   #
   # Anything else after the agent -- %D, $request_time, a custom field -- is
   # kept whole as http_extra rather than costing the line its match. The one
@@ -58,7 +64,7 @@ vars_templated:
   # squid's combined layout ends. That is all that sets such a line apart from
   # an apache one, and taking it would claim squid's lines whenever this file was
   # loaded first.
-  HTTPD_COMBINED_TAIL: '(?: "(?<http_x_forwarded_for>[% HTTPD_QS %])")?(?: (?<http_request_count>[% INT %]) "(?<http_router>[% HTTPD_QS %])" "(?<http_backend_url>[% HTTPD_QS %])" (?<http_duration_ms>[% INT %])ms)?(?: (?![A-Z]+(?:_[A-Z]+)*:[A-Z]+(?:_[A-Z]+)*$)(?<http_extra>.*?))?'
+  HTTPD_COMBINED_TAIL: '(?: "(?<http_x_forwarded_for>[% HTTPD_FORWARDED_FOR %])")?(?: (?<http_request_count>[% INT %]) "(?<http_router>[% HTTPD_QS %])" "(?<http_backend_url>[% HTTPD_QS %])" (?<http_duration_ms>[% INT %])ms)?(?: (?![A-Z]+(?:_[A-Z]+)*:[A-Z]+(?:_[A-Z]+)*$)(?<http_extra>.*?))?'
   HTTPD_COMBINEDLOG: '[% HTTPD_COMMONLOG %] "(?<http_referrer>[% HTTPD_QS %])" "(?<http_agent>[% HTTPD_QS %])"[% HTTPD_COMBINED_TAIL %]'
   # The same two formats with apache's "%v:%p" (vhost_combined) or "%v"
   # (vhost_common) prefix on the front.
@@ -75,6 +81,25 @@ vars_templated:
   HTTPD_VHOST_COMBINEDLOG: '[% HTTPD_VHOST_PREFIX %] [% HTTPD_COMBINEDLOG %]'
   HTTPD_VHOST_COMMONLOG: '[% HTTPD_VHOST_PREFIX %] [% HTTPD_COMMONLOG %]'
 vars_tests:
+  HTTPD_FORWARDED_FOR:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: '-'
+        result: '-'
+      - string: '198.51.100.3, 203.0.113.9'
+        result: '198.51.100.3, 203.0.113.9'
+    negative:
+      - 'gzip'
+      - '0.004'
+  HTTPD_FORWARDED_HOP:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'unknown'
+        result: 'unknown'
+      - string: '[2001:db8::7]:443'
+        result: '[2001:db8::7]:443'
+    negative:
+      - 'example.com'
   HTTPD_QS:
     test_template: '"(?<TEST>[% TEST_VAR %])"'
     positive:
@@ -236,6 +261,42 @@ rules:
       - HTTPD_COMMONLOG
     tests:
       positive:
+        # a quoted field that is not an address is not an X-Forwarded-For
+        - string: '192.0.2.5 - - [10/Oct/2000:13:55:36 -0700] "GET / HTTP/1.1" 200 12 "-" "curl/8.0" "gzip"'
+          numeric:
+            - http_bytes
+            - http_response
+          result:
+            http_agent: 'curl/8.0'
+            http_auth: '-'
+            http_bytes: '12'
+            http_clientip: '192.0.2.5'
+            http_extra: '"gzip"'
+            http_httpversion: '1.1'
+            http_ident: '-'
+            http_referrer: '-'
+            http_request: '/'
+            http_response: '200'
+            http_timestamp: '10/Oct/2000:13:55:36 -0700'
+            http_verb: 'GET'
+        - string: '192.0.2.5 - - [10/Oct/2000:13:55:36 -0700] "GET / HTTP/1.1" 200 12 "-" "curl/8.0" "unknown, [2001:db8::7]:443, 198.51.100.3:80" 0.004'
+          numeric:
+            - http_bytes
+            - http_response
+          result:
+            http_agent: 'curl/8.0'
+            http_auth: '-'
+            http_bytes: '12'
+            http_clientip: '192.0.2.5'
+            http_extra: '0.004'
+            http_httpversion: '1.1'
+            http_ident: '-'
+            http_referrer: '-'
+            http_request: '/'
+            http_response: '200'
+            http_timestamp: '10/Oct/2000:13:55:36 -0700'
+            http_verb: 'GET'
+            http_x_forwarded_for: 'unknown, [2001:db8::7]:443, 198.51.100.3:80'
         # Combined: apache LogFormat combined, and the nginx default.
         - string: '127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] "GET /apache_pb.gif HTTP/1.0" 200 2326 "http://www.example.com/start.html" "Mozilla/4.08 [en] (Win98; I ;Nav)"'
           numeric:

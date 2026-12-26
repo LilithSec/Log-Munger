@@ -41,7 +41,10 @@ vars_templated:
   # A ban whose clock ran out while the daemon was down is reaped at startup and
   # says so, which is worth telling apart from an ordinary expiry:
   #   ban of 192.0.2.7 expired while not running
+  # Either may be of a network:
+  #   cidr ban of 192.0.2.0/24 expired
   KUR_EXPIRED: 'ban of (?<kur_ip>[% IP %]) (?<kur_action>expired)(?: (?<kur_expire_note>while not running))?'
+  KUR_EXPIRED_CIDR: 'cidr ban of (?<kur_cidr>[% KUR_CIDR %]) (?<kur_action>expired)(?: (?<kur_expire_note>while not running))?'
   # A ban request that failed. Usually Kur refused it because the address would not
   # parse, e.g.:
   #   ban of "not-an-ip" failed... does not appear to be a IPv4 or IPv6 IP
@@ -74,6 +77,13 @@ vars_templated:
   # gated on PROGRAM.
   KUR_MESSAGE: '(?<kur_message>.+)'
 vars_tests:
+  KUR_EXPIRED_CIDR:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'cidr ban of 192.0.2.0/24 expired'
+        result: 'cidr ban of 192.0.2.0/24 expired'
+    negative:
+      - 'ban of 192.0.2.7 expired'
   KUR_CIDR:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -224,6 +234,7 @@ rules:
       - KUR_REFRESH_IP
       - KUR_REFRESH_CIDR
       - KUR_EXPIRED
+      - KUR_EXPIRED_CIDR
       - KUR_BAN_FAILED
       - KUR_UNBAN_IP
       - KUR_UNBAN_CIDR
@@ -235,6 +246,17 @@ rules:
       - KUR_MESSAGE
     tests:
       positive:
+        - string: 'cidr ban of 192.0.2.0/24 expired'
+          program: 'kur-sshd'
+          result:
+            kur_action: 'expired'
+            kur_cidr: '192.0.2.0/24'
+        - string: 'cidr ban of 2001:db8::/32 expired while not running'
+          program: 'kur-sshd'
+          result:
+            kur_action: 'expired'
+            kur_cidr: '2001:db8::/32'
+            kur_expire_note: 'while not running'
         - string: 'banned 192.0.2.7 expires=1785727347'
           numeric:
             - kur_expires

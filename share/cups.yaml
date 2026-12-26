@@ -19,9 +19,9 @@
 includes:
 - base
 vars_templated:
-  # The severity letter: Emergency, Alert, Critical, Error, Warning, Notice,
-  # Info, Debug.
-  CUPS_LEVEL: '[EACWNIDacd]'
+  # The severity letter: X for an emergency, then Alert, Critical, Error, Warning,
+  # Notice, Info, Debug, and d for debug2.
+  CUPS_LEVEL: '[XEACWNIDacd]'
   # "E [15/Jul/2026:10:00:00 +0000] [Job 123] "
   CUPS_ERROR_HEAD: '(?<cups_level>[% CUPS_LEVEL %]) \[(?<cups_timestamp>[^\]]*)\] (?:\[(?<cups_scope>[^\]]*)\] )?'
   # A full error_log line.
@@ -99,6 +99,12 @@ rules:
       - CUPS_MESSAGE
     tests:
       positive:
+        - string: 'X [15/Jul/2026:10:00:00 +0000] Unable to allocate memory for clients - Cannot allocate memory'
+          program: 'cupsd'
+          result:
+            cups_level: 'X'
+            cups_message: 'Unable to allocate memory for clients - Cannot allocate memory'
+            cups_timestamp: '15/Jul/2026:10:00:00 +0000'
         - string: 'E [15/Jul/2026:10:00:00 +0000] [Job 123] The printer is not responding.'
           program: 'cups'
           result:

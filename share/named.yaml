@@ -31,8 +31,9 @@ vars_templated:
   # so the query name the client sent, which follows, can not move it.
   NAMED_CLIENT_HEAD: '(?:(?<dns_log_timestamp>[% MONTHDAY %]-[% MONTH %]-[% YEAR %] [% TIME %]) )?(?:(?<dns_category>(?!(?:critical|error|warning|notice|info|debug|dynamic)\b)[\w-]+): )?(?:(?<dns_severity>critical|error|warning|notice|info|debug(?: \d+)?|dynamic): )?client(?: @0x[0-9a-fA-F]+)? (?<dns_client_ip>[% IP %])#(?<dns_client_port>[% INT %])(?: \([% DATA %]\))?: (?:view (?<dns_view>[^:\s]+): )?'
   # A single BIND9 query-log line. Tolerates the optional "@0x..." client
-  # address token and the optional trailing "(server_ip)".
-  NAMED_QUERY: '[% NAMED_CLIENT_HEAD %]query: (?<dns_query_name>[% NOTSPACE %]) (?<dns_query_class>[% WORD %]) (?<dns_query_type>[% WORD %]) (?<dns_flags>[% NOTSPACE %])(?: \((?<dns_server_ip>[% IP %])\))?'
+  # address token and the optional trailing "(server_ip)", which a query carrying an
+  # EDNS client subnet follows with "[ECS 198.51.100.0/24/0]".
+  NAMED_QUERY: '[% NAMED_CLIENT_HEAD %]query: (?<dns_query_name>[% NOTSPACE %]) (?<dns_query_class>[% WORD %]) (?<dns_query_type>[% WORD %]) (?<dns_flags>[% NOTSPACE %])(?: \((?<dns_server_ip>[% IP %])\))?(?: \[ECS (?<dns_ecs>[^\]]+)\])?'
   # Query denied by an ACL, e.g.:
   #   client @0x7f 203.0.113.7#40000 (example.com): query (cache) 'example.com/A/IN' denied
   # The "@0x..." token and "(cache)"/"(recursion)" qualifier are optional, as is
@@ -48,14 +49,17 @@ vars_templated:
   # forward, e.g.:
   #   client 192.0.2.9#5300 (example.com): update 'example.com/IN' denied
   #   client 192.0.2.9#5300 (example.com): update forwarding 'example.com/IN' denied
-  NAMED_UPDATE_DENIED: '[% NAMED_CLIENT_HEAD %]update(?<dns_update_forwarding> forwarding)? ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
+  NAMED_UPDATE_DENIED: '[% NAMED_CLIENT_HEAD %]update(?: (?<dns_update_forwarding>forwarding))? ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
   # A zone transfer to a client starting, ending, or being put off, e.g.:
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR started
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR-style IXFR ended
   NAMED_XFR_CLIENT: '[% NAMED_CLIENT_HEAD %]transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_xfr_type>(?:AXFR-style IXFR|AXFR|IXFR)) (?<dns_xfr_state>started|ended|deferred)(?: [% GREEDYDATA %])?'
   # How a zone transfer from a master went, e.g.:
   #   transfer of 'example.com/IN' from 192.0.2.2#53: failed while receiving responses: ...
-  NAMED_XFR_FROM: 'transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' from (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %]): (?<dns_xfr_result>[% GREEDYDATA %])'
+  #   transfer of 'example.com/IN/internal' from 192.0.2.2#53: Transfer completed: ...
+  # The second is with views configured. BIND 9.20 opens the line with the address of
+  # the transfer in memory, "0x7f8b1c0d5e00: ", which is stepped over.
+  NAMED_XFR_FROM: '(?:0x[0-9a-fA-F]+: )?transfer of ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% NAMED_CLASS %])(?:/(?<dns_view>[^''\s]+))?'' from (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %]): (?<dns_xfr_result>[% GREEDYDATA %])'
   # Zone load, e.g.:
   #   zone example.com/IN: loaded serial 2024010101
   #   zone example.com/IN/internal-view: loaded serial 2024010101
@@ -116,7 +120,10 @@ vars_templated:
   # Response-rate-limiting (RRL) action, e.g.:
   #   client 203.0.113.7#40000 (example.com): rate limit slip response to 203.0.113.0/24 for example.com IN A  (abcd1234)
   #   client 203.0.113.7#40000 (example.com): rate limit drop responses to ...
-  NAMED_RRL: '[% NAMED_CLIENT_HEAD %]rate limit (?<dns_rrl_action>[% WORD %]) (?<dns_rrl_kind>[% WORD %]) to (?<dns_rrl_network>[% NOTSPACE %])(?: for (?<dns_query_name>[% NOTSPACE %]) (?<dns_query_class>[% WORD %]) (?<dns_query_type>[% WORD %]))?(?: [% GREEDYDATA %])?'
+  #   client 203.0.113.7#40000 (nope.example.com): rate limit drop NXDOMAIN response to 203.0.113.0/24 for example.com  (abcd1234)
+  # What was being answered comes ahead of "response" when it was not an ordinary
+  # answer, and goes in dns_rrl_answer. Those lines may lack the class or type.
+  NAMED_RRL: '[% NAMED_CLIENT_HEAD %]rate limit (?<dns_rrl_action>[% WORD %]) (?:(?<dns_rrl_answer>[A-Za-z][A-Za-z ]*?) )?(?<dns_rrl_kind>responses?) to (?<dns_rrl_network>[% NOTSPACE %])(?: for (?<dns_query_name>[% NOTSPACE %])(?: (?<dns_query_class>[% WORD %])(?: (?<dns_query_type>[% WORD %]))?)?)?(?: [% GREEDYDATA %])?'
   # Dynamic DNS (DDNS) update, e.g.:
   #   client 192.0.2.9#40000: updating zone 'example.com/IN': adding an RR at 'host.example.com' A 192.0.2.50
   NAMED_DDNS: '[% NAMED_CLIENT_HEAD %]updating zone ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_ddns_op>[% GREEDYDATA %])'
@@ -620,6 +627,73 @@ rules:
       - NAMED_MESSAGE
     tests:
       positive:
+        - string: 'client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): query: example.com IN A +E(0)K (192.0.2.1) [ECS 198.51.100.0/24/0]'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '192.0.2.5'
+            dns_client_port: '54321'
+            dns_ecs: '198.51.100.0/24/0'
+            dns_flags: '+E(0)K'
+            dns_query_class: 'IN'
+            dns_query_name: 'example.com'
+            dns_query_type: 'A'
+            dns_server_ip: '192.0.2.1'
+        - string: 'client 192.0.2.9#5300 (example.com): update forwarding ''example.com/IN'' denied'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '192.0.2.9'
+            dns_client_port: '5300'
+            dns_query_class: 'IN'
+            dns_update_forwarding: 'forwarding'
+            dns_zone_name: 'example.com'
+        - string: 'transfer of ''example.com/IN/internal'' from 192.0.2.2#53: Transfer completed: 1 messages, 7 records, 200 bytes, 0.001 secs'
+          numeric:
+            - dns_src_port
+          program: 'named'
+          result:
+            dns_query_class: 'IN'
+            dns_src_ip: '192.0.2.2'
+            dns_src_port: '53'
+            dns_view: 'internal'
+            dns_xfr_result: 'Transfer completed: 1 messages, 7 records, 200 bytes, 0.001 secs'
+            dns_zone_name: 'example.com'
+        - string: '0x7f8b1c0d5e00: transfer of ''example.com/IN'' from 192.0.2.2#53: failed while receiving responses: end of file'
+          numeric:
+            - dns_src_port
+          program: 'named'
+          result:
+            dns_query_class: 'IN'
+            dns_src_ip: '192.0.2.2'
+            dns_src_port: '53'
+            dns_xfr_result: 'failed while receiving responses: end of file'
+            dns_zone_name: 'example.com'
+        - string: 'client @0x7f 203.0.113.7#40000 (nope.example.com): rate limit drop NXDOMAIN response to 203.0.113.0/24 for example.com  (abcd1234)'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '203.0.113.7'
+            dns_client_port: '40000'
+            dns_query_name: 'example.com'
+            dns_rrl_action: 'drop'
+            dns_rrl_answer: 'NXDOMAIN'
+            dns_rrl_kind: 'response'
+            dns_rrl_network: '203.0.113.0/24'
+        - string: 'client @0x7f 203.0.113.7#40000 (example.com): rate limit slip REFUSED error response to 203.0.113.0/24'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '203.0.113.7'
+            dns_client_port: '40000'
+            dns_rrl_action: 'slip'
+            dns_rrl_answer: 'REFUSED error'
+            dns_rrl_kind: 'response'
+            dns_rrl_network: '203.0.113.0/24'
         - string: 'client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): query: example.com IN A +E(0)K (192.0.2.1)'
           numeric:
             - dns_client_port

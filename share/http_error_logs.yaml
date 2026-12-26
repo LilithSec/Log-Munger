@@ -56,7 +56,7 @@ vars_templated:
   # The pid block is left out by a custom ErrorLogFormat, so it is optional. The
   # code is apache's own AHnnnnn only... a module's "ModSecurity:" or
   # "Digest:" is part of its message.
-  HTTP_ERROR_APACHE24_BODY: '\[(?:(?<http_error_module>[% WORD %]))?:(?<http_error_loglevel>[% LOGLEVEL %])\](?: \[pid (?<http_error_pid>[% POSINT %])(?::tid (?<http_error_tid>[% NUMBER %]))?\])?[% HTTP_ERROR_APACHE24_ADDRS %](?: (?<http_error_code>AH\d+):)? [% HTTP_ERROR_APACHE_MESSAGE %]'
+  HTTP_ERROR_APACHE24_BODY: '\[(?:(?<http_error_module>[% WORD %]))?:(?<http_error_loglevel>(?:trace[1-8]|[% LOGLEVEL %]))\](?: \[pid (?<http_error_pid>[% POSINT %])(?::tid (?<http_error_tid>[% NUMBER %]))?\])?[% HTTP_ERROR_APACHE24_ADDRS %](?: (?<http_error_code>AH\d+):)? [% HTTP_ERROR_APACHE_MESSAGE %]'
   # apache 2.4: [ts] [module:level] [pid N:tid N] [client ip:port] CODE: message
   HTTP_ERROR_APACHE24: '\[(?<http_error_timestamp>[% HTTP_ERROR_APACHE_DATE %])\] [% HTTP_ERROR_APACHE24_BODY %]'
   # apache 2.2 from [level] on. 2.2 logs no port, so the address is taken whole
@@ -144,7 +144,7 @@ vars_templated:
   #   password doesn't match for /gitweb/ username: neti
   #   digest: auth failed for  neti : wrong password
   # The account may be empty or hold spaces and quotes.
-  HTTP_ERROR_USER: '.*?(?:\buser `(?<http_error_user>[^'']*)'' in realm `|\buser "(?<http_error_user>.*?)"(?: was not found in "|: password mismatch)|PAM: user ''(?<http_error_user>.*?)'' - not authenticated|Authorization of user (?<http_error_user>.*?) to access |\buser (?<http_error_user>.*?): (?:authentication failure|authorization failure|password mismatch)|\buser (?<http_error_user>\S*) not found|auth failed for\s+(?<http_error_user>.*?) :|username: (?<http_error_user>.*?)\z).*'
+  HTTP_ERROR_USER: '.*?(?:\buser `(?<http_error_user>.*?)'' in realm `|\buser "(?<http_error_user>.*?)"(?: was not found in "|: password mismatch)|PAM: user ''(?<http_error_user>.*?)'' - not authenticated|Authorization of user (?<http_error_user>.*?) to access |\buser (?<http_error_user>.*?): (?:authentication failure|authorization failure|password mismatch)|\buser (?<http_error_user>.*?) not found(?:: |\z)|auth failed for\s+(?<http_error_user>.*?) :|username: (?<http_error_user>.*?)\z).*'
 vars_tests:
   HTTP_ERROR_NGINX_WHOLE:
     test_template: '^[% TEST_VAR %](?<TEST>.*)$'
@@ -323,6 +323,73 @@ rules:
       - HTTP_ERROR_LIGHTTPD
     tests:
       positive:
+        # apache 2.2 ends the line there
+        - string: '[Wed Oct 11 14:32:52 2000] [error] [client 192.0.2.5] user jo smith not found'
+          enriched:
+            http_error_client_ip: '192.0.2.5'
+            http_error_loglevel: 'error'
+            http_error_message: 'user jo smith not found'
+            http_error_timestamp: 'Wed Oct 11 14:32:52 2000'
+            http_error_user: 'jo smith'
+          result:
+            http_error_client_ip: '192.0.2.5'
+            http_error_loglevel: 'error'
+            http_error_message: 'user jo smith not found'
+            http_error_timestamp: 'Wed Oct 11 14:32:52 2000'
+        - string: '[Wed Oct 11 14:32:52.123456 2000] [ssl:trace3] [pid 1234:tid 5678] [client 192.0.2.5:40000] OpenSSL: Loop: before SSL initialization'
+          result:
+            http_error_client_ip: '192.0.2.5'
+            http_error_client_port: '40000'
+            http_error_loglevel: 'trace3'
+            http_error_message: 'OpenSSL: Loop: before SSL initialization'
+            http_error_module: 'ssl'
+            http_error_pid: '1234'
+            http_error_tid: '5678'
+            http_error_timestamp: 'Wed Oct 11 14:32:52.123456 2000'
+        - string: '[Wed Oct 11 14:32:52.123456 2000] [auth_basic:error] [pid 1234:tid 5678] [client 192.0.2.5:40000] AH01618: user jo smith not found: /private'
+          enriched:
+            http_error_client_ip: '192.0.2.5'
+            http_error_client_port: '40000'
+            http_error_code: 'AH01618'
+            http_error_loglevel: 'error'
+            http_error_message: 'user jo smith not found: /private'
+            http_error_module: 'auth_basic'
+            http_error_pid: '1234'
+            http_error_tid: '5678'
+            http_error_timestamp: 'Wed Oct 11 14:32:52.123456 2000'
+            http_error_user: 'jo smith'
+          result:
+            http_error_client_ip: '192.0.2.5'
+            http_error_client_port: '40000'
+            http_error_code: 'AH01618'
+            http_error_loglevel: 'error'
+            http_error_message: 'user jo smith not found: /private'
+            http_error_module: 'auth_basic'
+            http_error_pid: '1234'
+            http_error_tid: '5678'
+            http_error_timestamp: 'Wed Oct 11 14:32:52.123456 2000'
+        - string: '[Wed Oct 11 14:32:52.123456 2000] [auth_digest:error] [pid 1234:tid 5678] [client 192.0.2.5:40000] AH01790: user `o''brien'' in realm `private'' not found: /private'
+          enriched:
+            http_error_client_ip: '192.0.2.5'
+            http_error_client_port: '40000'
+            http_error_code: 'AH01790'
+            http_error_loglevel: 'error'
+            http_error_message: 'user `o''brien'' in realm `private'' not found: /private'
+            http_error_module: 'auth_digest'
+            http_error_pid: '1234'
+            http_error_tid: '5678'
+            http_error_timestamp: 'Wed Oct 11 14:32:52.123456 2000'
+            http_error_user: 'o''brien'
+          result:
+            http_error_client_ip: '192.0.2.5'
+            http_error_client_port: '40000'
+            http_error_code: 'AH01790'
+            http_error_loglevel: 'error'
+            http_error_message: 'user `o''brien'' in realm `private'' not found: /private'
+            http_error_module: 'auth_digest'
+            http_error_pid: '1234'
+            http_error_tid: '5678'
+            http_error_timestamp: 'Wed Oct 11 14:32:52.123456 2000'
         # apache 2.4
         - string: '[Wed Oct 11 14:32:52.123456 2000] [core:error] [pid 12345:tid 140234] [client 192.168.1.1:1234] AH00128: File does not exist: /var/www/html/favicon.ico'
           result:
