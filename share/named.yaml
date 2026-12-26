@@ -18,6 +18,10 @@
 includes:
 - base
 vars_templated:
+  # A record class as BIND prints it. Spelled out where it follows a name, since
+  # the name may hold a "/" of its own, as the reverse zones of RFC 2317 do
+  # ("0/25.2.0.192.in-addr.arpa/PTR/IN"), and this is what says where it ends.
+  NAMED_CLASS: '(?:IN|CH|HS|ANY|NONE|RESERVED0|CLASS[0-9]+)'
   # The head every client-scoped line opens with:
   #   client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): 
   # and in front of it, all optional: BIND's own timestamp (its file log, or
@@ -33,25 +37,25 @@ vars_templated:
   #   client @0x7f 203.0.113.7#40000 (example.com): query (cache) 'example.com/A/IN' denied
   # The "@0x..." token and "(cache)"/"(recursion)" qualifier are optional, as is
   # the "(view)" between the client address and the colon.
-  NAMED_QUERY_DENIED: '[% NAMED_CLIENT_HEAD %]query(?: \((?<dns_query_source>[% WORD %])\))? ''(?<dns_query_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% WORD %])'' denied(?: [% GREEDYDATA %])?'
+  NAMED_QUERY_DENIED: '[% NAMED_CLIENT_HEAD %]query(?: \((?<dns_query_source>[% WORD %])\))? ''(?<dns_query_name>[% NOTSPACE %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
   # Zone transfer refused by allow-transfer, e.g.:
   #   client 192.0.2.9#56275 (example.com): zone transfer 'example.com/AXFR/IN' denied
-  NAMED_XFR_DENIED: '[% NAMED_CLIENT_HEAD %]zone transfer ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_xfr_type>[% WORD %])/(?<dns_query_class>[% WORD %])'' denied(?: [% GREEDYDATA %])?'
+  NAMED_XFR_DENIED: '[% NAMED_CLIENT_HEAD %]zone transfer ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_xfr_type>[% WORD %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
   # A transfer asked of a server that is not authoritative for the zone, e.g.:
   #   client 192.0.2.9#42592 (example.com): bad zone transfer request: 'example.com/IN': non-authoritative zone (NOTAUTH)
-  NAMED_XFR_BAD: '[% NAMED_CLIENT_HEAD %]bad zone transfer request: ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% WORD %])'': (?<dns_error>[% GREEDYDATA %])'
+  NAMED_XFR_BAD: '[% NAMED_CLIENT_HEAD %]bad zone transfer request: ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_error>[% GREEDYDATA %])'
   # A dynamic update refused by allow-update, or one a secondary would not
   # forward, e.g.:
   #   client 192.0.2.9#5300 (example.com): update 'example.com/IN' denied
   #   client 192.0.2.9#5300 (example.com): update forwarding 'example.com/IN' denied
-  NAMED_UPDATE_DENIED: '[% NAMED_CLIENT_HEAD %]update(?<dns_update_forwarding> forwarding)? ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% WORD %])'' denied(?: [% GREEDYDATA %])?'
+  NAMED_UPDATE_DENIED: '[% NAMED_CLIENT_HEAD %]update(?<dns_update_forwarding> forwarding)? ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
   # Zone transfer start, e.g.:
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR started
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR-style IXFR ended
-  NAMED_XFR_CLIENT: '[% NAMED_CLIENT_HEAD %]transfer of ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% WORD %])'': (?<dns_xfr_type>(?:AXFR-style IXFR|AXFR|IXFR)) (?<dns_xfr_state>started|ended|deferred)(?: [% GREEDYDATA %])?'
+  NAMED_XFR_CLIENT: '[% NAMED_CLIENT_HEAD %]transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_xfr_type>(?:AXFR-style IXFR|AXFR|IXFR)) (?<dns_xfr_state>started|ended|deferred)(?: [% GREEDYDATA %])?'
   # Outbound/failed zone transfer from a master, e.g.:
   #   transfer of 'example.com/IN' from 192.0.2.2#53: failed while receiving responses: ...
-  NAMED_XFR_FROM: 'transfer of ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% WORD %])'' from (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %]): (?<dns_xfr_result>[% GREEDYDATA %])'
+  NAMED_XFR_FROM: 'transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' from (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %]): (?<dns_xfr_result>[% GREEDYDATA %])'
   # Zone load, e.g.:
   #   zone example.com/IN: loaded serial 2024010101
   #   zone example.com/IN/internal-view: loaded serial 2024010101
@@ -115,7 +119,7 @@ vars_templated:
   NAMED_RRL: '[% NAMED_CLIENT_HEAD %]rate limit (?<dns_rrl_action>[% WORD %]) (?<dns_rrl_kind>[% WORD %]) to (?<dns_rrl_network>[% NOTSPACE %])(?: for (?<dns_query_name>[% NOTSPACE %]) (?<dns_query_class>[% WORD %]) (?<dns_query_type>[% WORD %]))?(?: [% GREEDYDATA %])?'
   # Dynamic DNS (DDNS) update, e.g.:
   #   client 192.0.2.9#40000: updating zone 'example.com/IN': adding an RR at 'host.example.com' A 192.0.2.50
-  NAMED_DDNS: '[% NAMED_CLIENT_HEAD %]updating zone ''(?<dns_zone_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_class>[% WORD %])'': (?<dns_ddns_op>[% GREEDYDATA %])'
+  NAMED_DDNS: '[% NAMED_CLIENT_HEAD %]updating zone ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_ddns_op>[% GREEDYDATA %])'
   # Lame server report, e.g.:
   #   lame server resolving 'example.com' (in 'example.com'?): 192.0.2.2#53
   NAMED_LAME: 'lame server resolving ''(?<dns_query_name>[% NOTSPACE %])''(?: \(in ''(?<dns_zone_name>[% NOTSPACE %])''\?\))?: (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %])(?: [% GREEDYDATA %])?'
@@ -126,11 +130,11 @@ vars_templated:
   # with the RCODE buried in the free-text dns_error, so it has to sit ahead of
   # it. dns_error is still filled in, with the phrase minus the RCODE, so
   # anything keying off dns_error keeps working.
-  NAMED_RCODE_ERROR: '(?<dns_rcode>[% WORD %]) (?<dns_error>unexpected RCODE) resolving ''(?<dns_query_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% WORD %])'': (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %])(?: [% GREEDYDATA %])?'
+  NAMED_RCODE_ERROR: '(?<dns_rcode>[% WORD %]) (?<dns_error>unexpected RCODE) resolving ''(?<dns_query_name>[% NOTSPACE %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %])(?: [% GREEDYDATA %])?'
   # General resolution / network error, e.g.:
   #   network unreachable resolving 'example.com/A/IN': 2001:db8::1#53
   #   host unreachable resolving 'example.com/A/IN': 192.0.2.2#53
-  NAMED_NET_ERROR: '(?<dns_error>[% GREEDYDATA_NO_QUOTE %]) resolving ''(?<dns_query_name>[% NOTSPACE_NO_SLASH %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% WORD %])'': (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %])(?: [% GREEDYDATA %])?'
+  NAMED_NET_ERROR: '(?<dns_error>[% GREEDYDATA_NO_QUOTE %]) resolving ''(?<dns_query_name>[% NOTSPACE %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %])(?: [% GREEDYDATA %])?'
   # A resolution that only succeeded once qname minimisation was turned off for
   # it, e.g.:
   #   success resolving 'example.com/A' after disabling qname minimization due to 'ncache nxdomain'
@@ -170,6 +174,18 @@ vars_templated:
   # gated on PROGRAM being named.
   NAMED_MESSAGE: '(?<dns_message>.+)'
 vars_tests:
+  NAMED_CLASS:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'IN'
+        result: 'IN'
+      - string: 'CH'
+        result: 'CH'
+      - string: 'CLASS123'
+        result: 'CLASS123'
+    negative:
+      - 'PTR'
+      - 'internal'
   NOTSPACE_NO_SLASH:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -961,6 +977,39 @@ rules:
             dns_query_name: 'example.com'
             dns_query_type: 'NS'
             dns_query_class: 'IN'
+        # a "/" in the name, as in an RFC 2317 reverse zone
+        - string: 'client 192.0.2.9#4000 (0/25.2.0.192.in-addr.arpa): query (cache) ''0/25.2.0.192.in-addr.arpa/PTR/IN'' denied'
+          enriched:
+            dns_client_ip: '192.0.2.9'
+            dns_client_port: '4000'
+            dns_query_class: 'IN'
+            dns_query_name: '0/25.2.0.192.in-addr.arpa'
+            dns_query_source: 'cache'
+            dns_query_type: 'PTR'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '192.0.2.9'
+            dns_client_port: '4000'
+            dns_query_class: 'IN'
+            dns_query_name: '0/25.2.0.192.in-addr.arpa'
+            dns_query_source: 'cache'
+            dns_query_type: 'PTR'
+        - string: 'client 192.0.2.9#5300 (x.example.com): update ''0/25.2.0.192.in-addr.arpa/IN'' denied'
+          enriched:
+            dns_client_ip: '192.0.2.9'
+            dns_client_port: '5300'
+            dns_query_class: 'IN'
+            dns_zone_name: '0/25.2.0.192.in-addr.arpa'
+          numeric:
+            - dns_client_port
+          program: 'named'
+          result:
+            dns_client_ip: '192.0.2.9'
+            dns_client_port: '5300'
+            dns_query_class: 'IN'
+            dns_zone_name: '0/25.2.0.192.in-addr.arpa'
       negative:
         - ''
         # named-<variant> is let through, but not a program that merely starts so

@@ -103,7 +103,8 @@ malformed rule, an un-degrokked `%{...}`, a pattern that won't compile). A rule 
 no `rules:` section (a primitive library like `base`) is accepted and contributes no
 rules.
 
-Matching semantics: rules are tried in load order; a rule fires when **all** its gates
+Matching semantics: rules are tried in load order, bar any marked
+[`early`](rule-files.md#early), which go first; a rule fires when **all** its gates
 pass **and** one of its patterns matches the target field (both first-match-wins). On a
 match it runs **decompose → geoip → convert** and returns the captures. `process_item` /
 `explain_item` never die.

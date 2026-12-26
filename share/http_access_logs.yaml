@@ -22,12 +22,14 @@ vars:
   # (SSDP) and the WebDAV extensions do.
   HTTPD_VERB: '[A-Za-z][\w-]*'
 vars_templated:
-  # %l and %u are usually "-". %u is whatever the client sent for basic auth,
-  # so on a failed login it may be anything... jdoe+x, DOMAIN\\jdoe,
-  # percent-encoded, or holding spaces. Runs of non-space are taken, joined by
-  # single spaces, lazily, so the timestamp that follows ends it. The client
-  # address comes first on the line, so nothing written here can move it.
-  HTTPD_USER: '\S+(?: \S+)*?'
+  # %u, usually "-". It is whatever the client sent for basic auth, so on a
+  # failed login it may be anything... jdoe+x, DOMAIN\\jdoe, percent-encoded, or
+  # holding any number of spaces anywhere in it. So it is taken as it comes,
+  # lazily, and the timestamp that follows ends it. The client address comes
+  # first on the line, so nothing written here can move it. %l, ahead of it, is
+  # held to a single word, since two loose fields side by side take quadratic
+  # time to fail.
+  HTTPD_USER: '.+?'
   # base INT has no sign, so the "-0700"/"+0000" zone is spelled out here.
   #
   # Two spellings are accepted. Apache and nginx write the CLF form,
@@ -44,15 +46,19 @@ vars_templated:
   # Anything else -- a TLS handshake sent to a plain port, an empty "", a lone
   # "HELP" -- is kept whole as http_rawrequest.
   HTTPD_REQUEST_LINE: '(?:(?<http_verb>[% HTTPD_VERB %]) (?:(?<http_request>(?:[^"\\]|\\.)*?) HTTP/(?<http_httpversion>[% NUMBER %])|(?<http_request>(?:[^\s"\\]|\\.)+))|(?<http_rawrequest>[% HTTPD_QS %]))'
-  HTTPD_COMMONLOG: '(?<http_clientip>[% HOSTNAMEorIP %]) (?<http_ident>[% HTTPD_USER %]) (?<http_auth>[% HTTPD_USER %]) \[(?<http_timestamp>[% HTTPD_TIMESTAMP %])\] "[% HTTPD_REQUEST_LINE %]" (?:(?<http_response>[% NUMBER %])|-) (?:(?<http_bytes>[% NUMBER %])|-)'
+  HTTPD_COMMONLOG: '(?<http_clientip>[% HOSTNAMEorIP %]) (?<http_ident>[% NOTSPACE %]) (?<http_auth>[% HTTPD_USER %]) \[(?<http_timestamp>[% HTTPD_TIMESTAMP %])\] "[% HTTPD_REQUEST_LINE %]" (?:(?<http_response>[% NUMBER %])|-) (?:(?<http_bytes>[% NUMBER %])|-)'
   # What servers append after the user agent.
   #
   #   nginx's stock "main" format: "$http_x_forwarded_for"
   #   Traefik's CLF: <request count> "<router>" "<backend url>" <duration>ms
   #
   # Anything else after the agent -- %D, $request_time, a custom field -- is
-  # kept whole as http_extra rather than costing the line its match.
-  HTTPD_COMBINED_TAIL: '(?: "(?<http_x_forwarded_for>[% HTTPD_QS %])")?(?: (?<http_request_count>[% INT %]) "(?<http_router>[% HTTPD_QS %])" "(?<http_backend_url>[% HTTPD_QS %])" (?<http_duration_ms>[% INT %])ms)?(?: (?<http_extra>.*?))?'
+  # kept whole as http_extra rather than costing the line its match. The one
+  # thing refused there is "TCP_MISS:HIER_DIRECT" and the like, which is how
+  # squid's combined layout ends. That is all that sets such a line apart from
+  # an apache one, and taking it would claim squid's lines whenever this file was
+  # loaded first.
+  HTTPD_COMBINED_TAIL: '(?: "(?<http_x_forwarded_for>[% HTTPD_QS %])")?(?: (?<http_request_count>[% INT %]) "(?<http_router>[% HTTPD_QS %])" "(?<http_backend_url>[% HTTPD_QS %])" (?<http_duration_ms>[% INT %])ms)?(?: (?![A-Z]+(?:_[A-Z]+)*:[A-Z]+(?:_[A-Z]+)*$)(?<http_extra>.*?))?'
   HTTPD_COMBINEDLOG: '[% HTTPD_COMMONLOG %] "(?<http_referrer>[% HTTPD_QS %])" "(?<http_agent>[% HTTPD_QS %])"[% HTTPD_COMBINED_TAIL %]'
   # The same two formats with apache's "%v:%p" (vhost_combined) or "%v"
   # (vhost_common) prefix on the front.
@@ -110,6 +116,8 @@ vars_tests:
         result: 'j%C3%B6'
       - string: 'john doe ['
         result: 'john doe'
+      - string: ' john  doe  ['
+        result: ' john  doe '
     negative:
       - ' ['
   HTTPD_REQUEST_LINE:
@@ -392,6 +400,35 @@ rules:
             http_referrer: '-'
             http_agent: '-'
             http_x_forwarded_for: '-'
+        # spaces wherever the client put them in the account
+        - string: '192.0.2.22 -  john  doe  [07/Nov/2026:12:00:00 +0000] "GET /private/ HTTP/1.1" 401 10 "-" "Mozilla/5.0"'
+          enriched:
+            http_agent: 'Mozilla/5.0'
+            http_auth: ' john  doe '
+            http_bytes: '10'
+            http_clientip: '192.0.2.22'
+            http_httpversion: '1.1'
+            http_ident: '-'
+            http_referrer: '-'
+            http_request: '/private/'
+            http_response: '401'
+            http_timestamp: '07/Nov/2026:12:00:00 +0000'
+            http_verb: 'GET'
+          numeric:
+            - http_bytes
+            - http_response
+          result:
+            http_agent: 'Mozilla/5.0'
+            http_auth: ' john  doe '
+            http_bytes: '10'
+            http_clientip: '192.0.2.22'
+            http_httpversion: '1.1'
+            http_ident: '-'
+            http_referrer: '-'
+            http_request: '/private/'
+            http_response: '401'
+            http_timestamp: '07/Nov/2026:12:00:00 +0000'
+            http_verb: 'GET'
       negative:
         - 'this is not an access log line at all'
         - 'Jul 15 10:00:00 host sshd[123]: Accepted publickey for neti'

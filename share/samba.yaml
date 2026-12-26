@@ -74,7 +74,11 @@ vars_templated:
   # A host turned away by hosts allow/hosts deny before any account was named.
   # The hostname before the parenthesis is empty whenever the reverse lookup
   # failed, which on an internet-facing share is most of the time.
-  SAMBA_DENIED: ' *Denied connection from *(?<samba_remote_host>[^(]*?) *\((?<samba_remote_ip>[% IP %])\)(?: [% GREEDYDATA %])?'
+  #
+  # The spaces around the hostname are taken possessively. With three loose runs
+  # of them side by side a line of nothing but spaces took time cubic in its
+  # length.
+  SAMBA_DENIED: ' *Denied connection from *+(?<samba_remote_host>(?:[^( ]+(?: +[^( ]+)*+)?) *+\((?<samba_remote_ip>[% IP %])\)(?: [% GREEDYDATA %])?'
   # ---- the debug-log envelope ----
   #
   # Everything Samba logs at debug level 0 and above comes out as a pair of
@@ -384,6 +388,15 @@ rules:
             samba_status: 'NT_STATUS_NO_SUCH_USER'
             samba_user: 'a]b'
             samba_workstation: 'WS'
+        # no reverse DNS, so no name
+        - string: 'Denied connection from  (192.0.2.5)'
+          enriched:
+            samba_remote_host: ''
+            samba_remote_ip: '192.0.2.5'
+          program: 'smbd'
+          result:
+            samba_remote_host: ''
+            samba_remote_ip: '192.0.2.5'
       negative:
         - 'this is not a samba line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

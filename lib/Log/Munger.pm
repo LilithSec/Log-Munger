@@ -96,7 +96,8 @@ sub new {
 
 Loads an additional rule file and rebuilds the processor. Rules from files loaded
 later are tried after rules from files loaded earlier, so load order is match
-priority.
+priority. A rule marked C<early> is the exception, see
+L<Log::Munger::LogProcessor>.
 
 Returns 1. Dies if the file cannot be found, loaded, or compiled, in which case the
 munger is left as it was and can go on being used.

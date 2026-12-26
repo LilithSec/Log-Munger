@@ -75,6 +75,7 @@ A single rule entry:
         - '//^sshd(?:-session)?$//'
   field: MESSAGE             # target field to match; defaults to MESSAGE
   anchored: true             # wrap each pattern as \A(?:...)\z
+  early: false               # true to be tried ahead of rules that are not
   patterns:                  # required; first match wins
     - SSH_ACCEPTED
     - SSH_FAILED
@@ -130,6 +131,15 @@ patterns matching). `http_access_logs` is gateless so it works on raw access-log
 When `true`, each pattern is wrapped as `\A(?:...)\z` so it must match the **whole** target
 field — the equivalent of a Logstash `^...$` grok. Without it, patterns match any
 substring.
+
+### `early`
+
+When `true`, the rule is tried ahead of every rule that is not marked so, whichever file
+either came from. Rules are otherwise tried in the order they were loaded, which is a
+problem for a rule whose lines arrive under some other daemon's name: that daemon's own
+file may end in a catch-all and be loaded first. `syslog_daemon` uses it for "message
+repeated N times" lines. An early rule gets first refusal on every record, so keep it to
+patterns that can not match anything else.
 
 ### `patterns`
 

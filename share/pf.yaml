@@ -6,7 +6,10 @@
 # form only exists once tcpdump has rendered it:
 #
 #   tcpdump -n -e -ttt -r /var/log/pflog
-#   rule 12/0(match): block in on em0: 192.0.2.5.49152 > 192.0.2.1.22: Flags [S], ...
+#    00:00:00.000000 rule 12/0(match): block in on em0: 192.0.2.5.49152 > 192.0.2.1.22: Flags [S], ...
+#
+# The time in front depends on which -t is given, and with a single -t there is
+# none. Any of them will do; see PF_TIME.
 #
 # The rule is therefore gateless and anchored, and expects rendered lines fed
 # in raw via process_item(item => $line). Captures are namespaced pf_ .
@@ -22,12 +25,21 @@
 includes:
 - base
 vars_templated:
+  # What tcpdump puts ahead of the packet, kept as written in pf_timestamp:
+  #
+  #   (none)                       -t
+  #   10:00:00.123456              no -t at all
+  #   1626345600.123456            -tt
+  #    00:00:00.000000             -ttt on FreeBSD, the time since the last packet
+  #   Jul 15 10:00:00.123456       -ttt on OpenBSD
+  #   2026-07-15 10:00:00.123456   -tttt
+  PF_TIME: ' *(?:(?<pf_timestamp>(?:[0-9]{4}-[0-9]{2}-[0-9]{2} |[% MONTH %] +[% MONTHDAY %] )?[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+|[0-9]+\.[0-9]+) +)?'
   # "rule 12/0(match): block in on em0: "
   #
   # The rule number ties the packet back to a line in pf.conf. The
   # parenthesised word is why the rule fired: "match" for an ordinary hit,
   # "bad-offset" and similar for a malformed packet pf rejected outright.
-  PF_HEAD: 'rule (?<pf_rule>[% INT %])(?:\.(?<pf_subrule>[% INT %]))?/(?<pf_rule_index>[% INT %])\((?<pf_reason>[^)]*)\): (?<pf_action>block|pass|rdr|nat|binat) (?<pf_direction>in|out) on (?<pf_iface>[^:]+): '
+  PF_HEAD: '[% PF_TIME %]rule (?<pf_rule>[% INT %])(?:\.(?<pf_subrule>[% INT %]))?/(?<pf_rule_index>[% INT %])\((?<pf_reason>[^)]*)\): (?<pf_action>block|pass|rdr|nat|binat) (?<pf_direction>in|out) on (?<pf_iface>[^:]+): '
   # An "address.port" pair as tcpdump renders it.
   PF_ENDPOINT_SRC: '(?<pf_src_ip>[% IPv4 %])\.(?<pf_src_port>[% INT %])'
   PF_ENDPOINT_DST: '(?<pf_dst_ip>[% IPv4 %])\.(?<pf_dst_port>[% INT %])'
@@ -45,6 +57,22 @@ vars_templated:
   # file does not cover. Keeps rule, verdict, direction and interface.
   PF_HEADER: '[% PF_HEAD %](?<pf_detail>.+)'
 vars_tests:
+  PF_TIME:
+    test_template: '^(?<TEST>[% TEST_VAR %])rule'
+    positive:
+      - string: ' 00:00:00.000000 rule'
+        result: ' 00:00:00.000000 '
+      - string: 'Jul 15 10:00:00.123456 rule'
+        result: 'Jul 15 10:00:00.123456 '
+      - string: '2026-07-15 10:00:00.123456 rule'
+        result: '2026-07-15 10:00:00.123456 '
+      - string: '1626345600.123456 rule'
+        result: '1626345600.123456 '
+      - string: 'rule'
+        result: ''
+    negative:
+      - '10:00 rule'
+      - 'Jul 15 10:00:00 host kernel: rule'
   PF_HEAD:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -177,6 +205,39 @@ rules:
             pf_direction: 'in'
             pf_iface: 'em0'
             pf_detail: '2001:db8::1.49152 > 2001:db8::2.22: Flags [S], length 0'
+        # with the time tcpdump -ttt puts in front, as the header has it
+        - string: ' 00:00:00.000000 rule 12/0(match): block in on em0: 192.0.2.5.49152 > 192.0.2.1.22: Flags [S], length 0'
+          enriched:
+            pf_action: 'block'
+            pf_detail: 'Flags [S], length 0'
+            pf_direction: 'in'
+            pf_dst_ip: '192.0.2.1'
+            pf_dst_port: '22'
+            pf_iface: 'em0'
+            pf_reason: 'match'
+            pf_rule: '12'
+            pf_rule_index: '0'
+            pf_src_ip: '192.0.2.5'
+            pf_src_port: '49152'
+            pf_timestamp: '00:00:00.000000'
+          numeric:
+            - pf_dst_port
+            - pf_rule
+            - pf_rule_index
+            - pf_src_port
+          result:
+            pf_action: 'block'
+            pf_detail: 'Flags [S], length 0'
+            pf_direction: 'in'
+            pf_dst_ip: '192.0.2.1'
+            pf_dst_port: '22'
+            pf_iface: 'em0'
+            pf_reason: 'match'
+            pf_rule: '12'
+            pf_rule_index: '0'
+            pf_src_ip: '192.0.2.5'
+            pf_src_port: '49152'
+            pf_timestamp: '00:00:00.000000'
       negative:
         - 'this is not a pf line at all'
         - 'Jul 15 10:00:00 host sshd[123]: Accepted publickey for neti'

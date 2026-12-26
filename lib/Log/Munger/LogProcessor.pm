@@ -42,7 +42,8 @@ library such as C<base>) is accepted and skipped for dispatch.
 A rule dispatches when B<all> of its gates pass B<and> one of its patterns matches
 the target field. A gate passes when its field matches any of the gate's values,
 patterns are first-match-wins, and rules are tried in load order (files in the
-order given, rules in file order).
+order given, rules in file order). The exception is a rule marked C<early>, which
+is tried ahead of every rule that is not.
 
 =head1 METHODS
 
@@ -158,6 +159,12 @@ sub new {
 		push( @{ $self->{'rule_files'} }, $name );
 		$rules_int++;
 	} ## end while ( defined( $opts{'rules'}[$rules_int] ))
+
+	# early rules go ahead of the rest whichever file they came from, with load
+	# order kept within each of the two
+	my @early_rules = grep { $_->{'early'} } @{ $self->{'rules'} };
+	my @other_rules = grep { !$_->{'early'} } @{ $self->{'rules'} };
+	$self->{'rules'} = [ @early_rules, @other_rules ];
 
 	return $self;
 } ## end sub new
@@ -910,6 +917,7 @@ sub _normalize_mac {
 #         geoip     => [ 'field_name', ... ],
 #         decompose => [ ... ],      # see _compile_decompose
 #         convert   => { field_name => 'int'|'float'|'lc'|'uc'|'mac'|'hex', ... },
+#         early     => 0,            # 1 to be tried ahead of rules that are not
 #     }
 #
 # A rule may set anchored: true, in which case each pattern is wrapped as
@@ -962,6 +970,7 @@ sub _compile_rule {
 		'geoip'     => [],
 		'decompose' => [],
 		'convert'   => {},
+		'early'     => ( $rule->{'early'} ? 1 : 0 ),
 	};
 	if ( ref( $compiled->{'field'} ) ne '' ) {
 		die( '.field has a ref of "' . ref( $compiled->{'field'} ) . '" and not ""' );

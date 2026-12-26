@@ -173,15 +173,32 @@ my $ufw = $kernel_and_netfilter->process_item(
 );
 ok( exists( $ufw->{'nf_SRC'} ), 'a firewall line reaches netfilter with kernel loaded first' );
 
-# the syslog daemon's repeat suppression arrives under the repeating program's
-# identity rather than the daemon's. Eleven send failures become one line that
-# no dnsmasq pattern matches, so the rule is gateless and sits behind the gated
-# syslog_daemon rule.
-my $repeated = Log::Munger->new( 'rules' => [ 'dnsmasq', 'syslog_daemon' ] )->process_item(
-	'message' => 'message repeated 11 times: [ failed to send packet: Operation not permitted]',
-	'program' => 'dnsmasq'
+# and the other way round, a squid line is squid's even with http_access_logs
+# loaded first. Only the tail tells the two apart
+my $squid = Log::Munger->new( 'rules' => [ 'http_access_logs', 'squid' ] )->process_item(
+	'item' => '192.0.2.5 - - [15/Jul/2026:10:00:00 +0000] "GET http://example.com/ HTTP/1.1" 200 12 "-" "Mozilla/5.0" TCP_MISS:HIER_DIRECT'
 );
-ok( exists( $repeated->{'syslogd_repeated_message'} ),
-	'a dnsmasq line reaches syslog_daemon\'s gateless repeat rule' );
+is( $squid->{'squid_client_ip'}, '192.0.2.5', 'squid line goes to squid even with http_access_logs loaded first' );
+
+# the syslog daemon's repeat suppression arrives under the repeating program's
+# identity rather than the daemon's, so the rule for it is gateless and marked
+# early. Dropbear's file ends in a catch-all and dnsmasq's does not, and neither
+# may get to it first
+foreach my $program ( 'dnsmasq', 'dropbear', 'rsyslogd' ) {
+	my $repeated = $everything->process_item(
+		'message' => 'message repeated 11 times: [ failed to send packet: Operation not permitted]',
+		'program' => $program
+	);
+	is( $repeated->{'syslogd_repeated'}, 11, "a repeat under $program reaches syslog_daemon's repeat rule" );
+}
+
+# a line of nothing but spaces took samba's denied pattern time cubic in its
+# length, over 20 seconds for this one
+{
+	my $samba = Log::Munger->new( 'rules' => ['samba'] );
+	my $start = time;
+	$samba->process_item( 'message' => 'Denied connection from ' . ( ' ' x 4000 ), 'program' => 'smbd' );
+	cmp_ok( time - $start, '<', 5, 'a long run of spaces does not tie up samba' );
+}
 
 done_testing();

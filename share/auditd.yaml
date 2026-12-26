@@ -80,7 +80,20 @@ vars_templated:
   # pid=.. comm=.. scontext=.. tcontext=.. blob to the outer kv decompose.
   # audit_avc_action is kept for the existing consumers; the same text is also
   # captured as the cross-LSM mac_result (see the AppArmor patterns below).
+  #
+  # A USER_AVC has the same text inside a nested msg='...' instead, which is
+  # AUDITD_USER_AVC's.
   AUDITD_AVC: 'type=(?<audit_type>AVC|USER_AVC|SELINUX_ERR) [% AUDITD_ID %]: avc: +(?<mac_result>(?<audit_avc_action>denied|granted)) +\{ (?<audit_avc_perms>[^}]*) \} +for +(?<audit_fields>.*?)[% AUDITD_ENRICHED %]'
+  # USER_AVC: a decision a userspace object manager made, such as systemd or
+  # dbus-daemon asking SELinux about a request.
+  #
+  #   type=USER_AVC msg=audit(..): pid=1 uid=0 auid=.. ses=.. subj=.. \
+  #     msg='avc:  denied  { start } for auid=1000 .. tclass=service exe="/usr/lib/systemd/systemd" ...'
+  #
+  # The outer blob is the pid/uid/auid/ses one (audit_*). The nested one is split
+  # into audit_msg_*, and the verdict and permissions are captured under the same
+  # names AUDITD_AVC uses.
+  AUDITD_USER_AVC: 'type=(?<audit_type>USER_AVC) [% AUDITD_ID %]: (?<audit_fields>.*?) msg=''avc: +(?<mac_result>(?<audit_avc_action>denied|granted)) +\{ (?<audit_avc_perms>[^}]*) \} +for +(?<audit_msg>[^'']*)''[% AUDITD_ENRICHED %]'
   #
   # --- AppArmor ---
   #
@@ -255,6 +268,14 @@ decompose:
           audit_msg_terminal: 'pts/0'
           audit_msg_res: 'success'
 vars_tests:
+  AUDITD_USER_AVC:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'type=USER_AVC msg=audit(1700000008.000:464): pid=1 uid=0 msg=''avc:  denied  { start } for auid=1000 tclass=service'''
+        result: 'type=USER_AVC msg=audit(1700000008.000:464): pid=1 uid=0 msg=''avc:  denied  { start } for auid=1000 tclass=service'''
+    negative:
+      - 'type=USER_AVC msg=audit(1700000008.000:464): pid=1 uid=0 msg=''avc:  received setenforce notice (enforcing=1)'''
+      - 'type=AVC msg=audit(1700000008.000:464): avc:  denied  { read } for pid=1'
   AUDITD_ID:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -395,6 +416,7 @@ rules:
       - AUDITD_USER_CMD
       - AUDITD_USER_MGMT
       - AUDITD_AVC
+      - AUDITD_USER_AVC
       - AUDITD_APPARMOR
       - AUDITD_APPARMOR_DBUS
       - AUDITD_ANOM
@@ -738,6 +760,47 @@ rules:
             audit_id: '1626345600.123:458'
             audit_epoch: '1626345600.123'
             audit_serial: '458'
+        # an SELinux decision made by a userspace object manager
+        - string: 'type=USER_AVC msg=audit(1700000008.000:464): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg=''avc:  denied  { start } for auid=1000 uid=1000 scontext=staff_u:staff_r:staff_t:s0 tcontext=system_u:object_r:sshd_unit_file_t:s0 tclass=service exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=?'''
+          enriched:
+            audit_auid: '4294967295'
+            audit_avc_action: 'denied'
+            audit_avc_perms: 'start'
+            audit_epoch: '1700000008'
+            audit_id: '1700000008.000:464'
+            audit_msg_addr: '?'
+            audit_msg_auid: '1000'
+            audit_msg_exe: '/usr/lib/systemd/systemd'
+            audit_msg_hostname: '?'
+            audit_msg_scontext: 'staff_u:staff_r:staff_t:s0'
+            audit_msg_tclass: 'service'
+            audit_msg_tcontext: 'system_u:object_r:sshd_unit_file_t:s0'
+            audit_msg_terminal: '?'
+            audit_msg_uid: '1000'
+            audit_pid: '1'
+            audit_serial: '464'
+            audit_ses: '4294967295'
+            audit_subj: 'system_u:system_r:init_t:s0'
+            audit_type: 'USER_AVC'
+            audit_uid: '0'
+            mac_result: 'denied'
+          numeric:
+            - audit_auid
+            - audit_epoch
+            - audit_pid
+            - audit_serial
+            - audit_ses
+            - audit_uid
+          result:
+            audit_avc_action: 'denied'
+            audit_avc_perms: 'start'
+            audit_epoch: '1700000008.000'
+            audit_fields: 'pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0'
+            audit_id: '1700000008.000:464'
+            audit_msg: 'auid=1000 uid=1000 scontext=staff_u:staff_r:staff_t:s0 tcontext=system_u:object_r:sshd_unit_file_t:s0 tclass=service exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=?'
+            audit_serial: '464'
+            audit_type: 'USER_AVC'
+            mac_result: 'denied'
       negative:
         - 'this is not an auditd record'
         - 'Jul 15 10:00:00 host sshd[1]: Accepted publickey for x'

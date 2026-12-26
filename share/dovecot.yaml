@@ -29,8 +29,11 @@ vars_templated:
   # The (user)<pid><session> triplet a post-login process stamps on every line
   # it writes, e.g. "lda(neti)<40961><NjSbCOQgcmoBoAAAHlxYLA>: ". lmtp writes
   # the same shape with a numeric connection id where the user goes, and drops
-  # the <pid><session> half on its earliest lines, so both are optional.
-  DOVECOT_SESSION_PREFIX: '(?<dovecot_service>[% WORD %])\((?<dovecot_user>[^)]*)\)(?:<(?<dovecot_pid>[% INT %])><(?<dovecot_session>[^>]*)>)?'
+  # the <pid><session> half on its earliest lines, so both are optional. The
+  # service may be hyphenated, as indexer-worker is. What auth-worker puts in the
+  # parentheses is a pid or an account with an address, so it is left to the
+  # patterns that know those.
+  DOVECOT_SESSION_PREFIX: '(?<dovecot_service>(?!auth-worker\()[% DOVECOT_SERVICE_NAME %])\((?<dovecot_user>[^)]*)\)(?:<(?<dovecot_pid>[% INT %])><(?<dovecot_session>[^>]*)>)?'
   # The severity keywords dovecot prefixes a message with. Info is included
   # because the auth process uses it, but most lines carry no keyword at all.
   # Writing to its own log_path rather than syslog, dovecot puts "Info: " on
@@ -65,7 +68,7 @@ vars_templated:
   # swallows "imap-login: Error: Failed to initialize SSL server context: ..."
   # and the reason text on a Disconnected line, and the kv decompose then turns
   # whatever prose it was handed into junk field names.
-  DOVECOT_LOGIN: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %]): [% DOVECOT_KV_ADDRS %](?<dovecot_kv>[\w-]+=[% GREEDYDATA %])'
+  DOVECOT_LOGIN: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %]): [% DOVECOT_LOGIN_KV %]'
   # A pre-auth disconnect that says why, e.g.
   #   imap-login: Disconnected: TLS initialization failed. (auth failed, 2 attempts in 6 secs): user=<x>, method=PLAIN, rip=203.0.113.7, ...
   #   imap-login: Disconnected: Connection closed (no auth attempts in 0 secs): user=<>, rip=203.0.113.7, ...
@@ -109,7 +112,7 @@ vars_templated:
   # Login failure from a login process, e.g.
   #   imap-login: Login failed: Authentication failed: Password mismatch, user=<neti>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.1, TLS, session=<XyZ>
   # reason is everything up to the ", user=<" that starts the kv blob.
-  DOVECOT_LOGIN_FAILED: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %]) failed: (?<dovecot_reason>.*?), [% DOVECOT_KV_ADDRS %](?<dovecot_kv>user=<[% GREEDYDATA %])'
+  DOVECOT_LOGIN_FAILED: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %]) failed: (?<dovecot_reason>.*?), (?=user=<)[% DOVECOT_LOGIN_KV %]'
   # What ends the parentheses holding an account on an auth line: the remote IP,
   # then optionally the session id or mechanism. An item that is itself an
   # address is not a mechanism, so in "x,8.8.8.8,203.0.113.7)" this is only the
@@ -178,11 +181,12 @@ vars_templated:
   #   auth: Error: auth client 0 disconnected with 1 pending requests: EOF
   #   master: Warning: Killed with signal 15 (by pid=86843 uid=0 code=kill)
   #   auth-worker: Fatal: master: service(auth-worker): child 53847 killed with signal 9
+  #   auth-worker(304): Error: pam(neti): something
   #
   # The service name is matched with DOVECOT_SERVICE_NAME rather than WORD
   # because several of dovecot's own services have a hyphen in the name --
   # auth-worker, config-dump, indexer-worker, dict-async -- and WORD is \w only.
-  DOVECOT_SERVICE_LEVEL: '(?<dovecot_service>[% DOVECOT_SERVICE_NAME %]): [% DOVECOT_LEVEL %]: (?<dovecot_message>[% GREEDYDATA %])'
+  DOVECOT_SERVICE_LEVEL: '(?<dovecot_service>[% DOVECOT_SERVICE_NAME %])(?:\((?<dovecot_pid>[% INT %])\))?: [% DOVECOT_LEVEL %]: (?<dovecot_message>[% GREEDYDATA %])'
 vars_tests:
   DOVECOT_AUTH_PEER_END:
     test_template: '(?<TEST>[% TEST_VAR %])'
@@ -917,6 +921,85 @@ rules:
           result:
             dovecot_message: '(x,192.0.2.99): a: y,203.0.113.7)<566595><a1b2c3>: request [3]: pam: pam_authenticate() failed'
             dovecot_service: 'auth-worker'
+        # a TLS error on the plain Disconnected form
+        - string: 'imap-login: Disconnected: user=<>, rip=203.0.113.7, lip=192.0.2.1, TLS: read(size=653) failed: Connection reset by peer, session=<q>'
+          enriched:
+            dovecot_event: 'Disconnected'
+            dovecot_lip: '192.0.2.1'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'imap'
+            dovecot_session: 'q'
+            dovecot_tls_error: 'read(size=653) failed: Connection reset by peer'
+            dovecot_tls_state: 'TLS'
+            dovecot_user: ''
+          program: 'dovecot'
+          result:
+            dovecot_event: 'Disconnected'
+            dovecot_kv: 'user=<>, rip=203.0.113.7, lip=192.0.2.1'
+            dovecot_lip: '192.0.2.1'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'imap'
+            dovecot_session: 'q'
+            dovecot_tls_error: 'read(size=653) failed: Connection reset by peer'
+            dovecot_tls_state: 'TLS'
+        # the same on a failed login
+        - string: 'imap-login: Login failed: unknown user, user=<bob>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.1, TLS: read(size=653) failed: Connection reset by peer, session=<q>'
+          enriched:
+            dovecot_event: 'Login'
+            dovecot_lip: '192.0.2.1'
+            dovecot_method: 'PLAIN'
+            dovecot_reason: 'unknown user'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'imap'
+            dovecot_session: 'q'
+            dovecot_tls_error: 'read(size=653) failed: Connection reset by peer'
+            dovecot_tls_state: 'TLS'
+            dovecot_user: 'bob'
+          program: 'dovecot'
+          result:
+            dovecot_event: 'Login'
+            dovecot_kv: 'user=<bob>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.1'
+            dovecot_lip: '192.0.2.1'
+            dovecot_reason: 'unknown user'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'imap'
+            dovecot_session: 'q'
+            dovecot_tls_error: 'read(size=653) failed: Connection reset by peer'
+            dovecot_tls_state: 'TLS'
+        # auth-worker with its pid
+        - string: 'auth-worker(304): Error: pam(neti): something'
+          enriched:
+            dovecot_level: 'Error'
+            dovecot_message: 'pam(neti): something'
+            dovecot_pid: '304'
+            dovecot_service: 'auth-worker'
+          numeric:
+            - dovecot_pid
+          program: 'dovecot'
+          result:
+            dovecot_level: 'Error'
+            dovecot_message: 'pam(neti): something'
+            dovecot_pid: '304'
+            dovecot_service: 'auth-worker'
+        # a hyphenated service with a session
+        - string: 'indexer-worker(neti)<123><AbC>: Error: Mailbox INBOX: broken'
+          enriched:
+            dovecot_level: 'Error'
+            dovecot_message: 'Mailbox INBOX: broken'
+            dovecot_pid: '123'
+            dovecot_service: 'indexer-worker'
+            dovecot_session: 'AbC'
+            dovecot_user: 'neti'
+          numeric:
+            - dovecot_pid
+          program: 'dovecot'
+          result:
+            dovecot_level: 'Error'
+            dovecot_message: 'Mailbox INBOX: broken'
+            dovecot_pid: '123'
+            dovecot_service: 'indexer-worker'
+            dovecot_session: 'AbC'
+            dovecot_user: 'neti'
       negative:
         - 'this is not a dovecot login line at all'
         - 'Jul 15 10:00:00 host sshd[123]: Accepted publickey for neti'

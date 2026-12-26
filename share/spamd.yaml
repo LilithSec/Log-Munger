@@ -3,7 +3,8 @@
 #
 # Gates on the syslog PROGRAM field being "spamd". Patterns are anchored (each
 # must match the whole MESSAGE) and first-match wins. Every capture is
-# namespaced with spamd_ .
+# namespaced with spamd_ . The keys split out of the result line are not, and
+# keep spamd's own names; see the decompose below.
 #
 # spamd writes two lines per message. The verdict line is the readable one and
 # the result line is the useful one:
@@ -144,8 +145,9 @@ vars_tests:
       - ''
 geoip:
   - spamd_client_ip
-  # produced by the decompose below, out of the result line's kv blob
-  - spamd_raddr
+  # produced by the decompose below, out of the result line's kv blob, so it
+  # has no prefix
+  - raddr
 convert:
   spamd_score: float
   spamd_required_score: float

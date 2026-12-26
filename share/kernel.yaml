@@ -47,10 +47,13 @@ vars_templated:
   # OOM killer (newer format): "Out of memory: Killed process 1234 (mysqld)
   # total-vm:100kB, anon-rss:50kB, file-rss:0kB, shmem-rss:0kB, UID:999
   # pgtables:1kB oom_score_adj:0"
-  KERNEL_LINUX_OOM: '[% KERNEL_PRINTK %]Out of memory: Killed process (?<kernel_oom_pid>[% INT %]) \((?<kernel_oom_process>[% NOTSPACE %])\)(?: total-vm:(?<kernel_oom_total_vm>[^, ]+))?(?:, anon-rss:(?<kernel_oom_anon_rss>[^, ]+))?(?:,? [% GREEDYDATA %])?'
+  #
+  # A process names itself and may use spaces, as in "(Web Content)", here and in
+  # the patterns below that name one.
+  KERNEL_LINUX_OOM: '[% KERNEL_PRINTK %]Out of memory: Killed process (?<kernel_oom_pid>[% INT %]) \((?<kernel_oom_process>.+?)\)(?: total-vm:(?<kernel_oom_total_vm>[^, ]+))?(?:, anon-rss:(?<kernel_oom_anon_rss>[^, ]+))?(?:,? [% GREEDYDATA %])?'
   # OOM killer (older format, no "Out of memory:" prefix): "Killed process 1234
   # (mysqld) total-vm:100kB, anon-rss:50kB, ..."
-  KERNEL_LINUX_OOM_OLD: '[% KERNEL_PRINTK %]Killed process (?<kernel_oom_pid>[% INT %]) \((?<kernel_oom_process>[% NOTSPACE %])\)(?: total-vm:(?<kernel_oom_total_vm>[^, ]+))?(?:, anon-rss:(?<kernel_oom_anon_rss>[^, ]+))?(?:,? [% GREEDYDATA %])?'
+  KERNEL_LINUX_OOM_OLD: '[% KERNEL_PRINTK %]Killed process (?<kernel_oom_pid>[% INT %]) \((?<kernel_oom_process>.+?)\)(?: total-vm:(?<kernel_oom_total_vm>[^, ]+))?(?:, anon-rss:(?<kernel_oom_anon_rss>[^, ]+))?(?:,? [% GREEDYDATA %])?'
   # A bridge port changing STP state:
   #   br-lan: port 10(phy0-ap2) entered disabled state
   #   br0: port 2(veth1a2b3c) entered forwarding state
@@ -75,10 +78,10 @@ vars_templated:
   KERNEL_LINUX_LINK: '[% KERNEL_PRINTK %](?:(?<kernel_driver>[^\s:]+) (?<kernel_bus_id>[% NOTSPACE %]) )?(?<kernel_iface>[^\s:]+): Link is (?<kernel_link_state>Up|Down)(?: - (?<kernel_link_speed>[^/]+)/(?<kernel_link_duplex>[% NOTSPACE %]))?(?: - flow control (?<kernel_link_flow_control>[% GREEDYDATA %]))?'
   # segfault: "php[12345]: segfault at 0 ip 00007f00 sp 00007ffe error 4 in
   # libc-2.31.so[7f00+1c000]"
-  KERNEL_LINUX_SEGV: '[% KERNEL_PRINTK %](?<kernel_segv_comm>[% NOTSPACE %])\[(?<kernel_segv_pid>[% INT %])\]: segfault at (?<kernel_segv_addr>[% NOTSPACE %]) ip (?<kernel_segv_ip>[% NOTSPACE %]) sp (?<kernel_segv_sp>[% NOTSPACE %]) error (?<kernel_segv_error>[% INT %])(?: in [% GREEDYDATA %])?'
+  KERNEL_LINUX_SEGV: '[% KERNEL_PRINTK %](?<kernel_segv_comm>[^\[]+)\[(?<kernel_segv_pid>[% INT %])\]: segfault at (?<kernel_segv_addr>[% NOTSPACE %]) ip (?<kernel_segv_ip>[% NOTSPACE %]) sp (?<kernel_segv_sp>[% NOTSPACE %]) error (?<kernel_segv_error>[% INT %])(?: in [% GREEDYDATA %])?'
   # general protection / traps: "traps: nginx[1234] general protection ip:...
   # sp:... error:0 in ..."
-  KERNEL_LINUX_TRAP: '[% KERNEL_PRINTK %]traps: (?<kernel_trap_comm>[% NOTSPACE %])\[(?<kernel_trap_pid>[% INT %])\] (?<kernel_trap_detail>[% GREEDYDATA %])'
+  KERNEL_LINUX_TRAP: '[% KERNEL_PRINTK %]traps: (?<kernel_trap_comm>[^\[]+)\[(?<kernel_trap_pid>[% INT %])\] (?<kernel_trap_detail>[% GREEDYDATA %])'
   # ext4/ext3/ext2 filesystem error: "EXT4-fs error (device sda1):
   # ext4_find_entry:1234: inode #2: comm ls: reading directory lblock 0"
   KERNEL_LINUX_EXT_FS: '[% KERNEL_PRINTK %](?<kernel_fs>EXT[234]-fs) error \(device (?<kernel_device>[% NOTSPACE %])\): (?<kernel_fs_detail>[% GREEDYDATA %])'
@@ -311,7 +314,7 @@ vars_templated:
   # "uhub7: 4 ports with 4 removable, self powered".
   KERNEL_FBSD_USB_ERROR: '(?<kernel_usb_func>u(?:sb|hub)[a-z]*_[a-z0-9_]+): (?<kernel_usb_error_detail>[% GREEDYDATA %])'
   # Lifts USB_ERR_IOERROR / _TIMEOUT / _STALLED out of wherever it landed.
-  KERNEL_USB_ERR_CODE: '[% GREEDYDATA %](?<kernel_usb_error>USB_ERR_[A-Z]+)[% GREEDYDATA %]'
+  KERNEL_USB_ERR_CODE: '[% GREEDYDATA %](?<kernel_usb_error>USB_ERR_[A-Z_]+)[% GREEDYDATA %]'
   # ---- boot-time device probe ----
   # What newbus prints as it walks the tree at boot. Same shape as
   # KERNEL_FBSD_NEWBUS_ATTACH_DESC above but with the bus resources the driver
@@ -1683,6 +1686,49 @@ rules:
             kernel_audit_serial: '97'
             kernel_audit_type: '1502'
             mac_result: 'allowed'
+        # process names with a space in them
+        - string: 'Out of memory: Killed process 1234 (Web Content) total-vm:100kB, anon-rss:50kB, file-rss:0kB'
+          enriched:
+            kernel_oom_anon_rss: '50kB'
+            kernel_oom_pid: '1234'
+            kernel_oom_process: 'Web Content'
+            kernel_oom_total_vm: '100kB'
+          numeric:
+            - kernel_oom_pid
+          program: 'kernel'
+          result:
+            kernel_oom_anon_rss: '50kB'
+            kernel_oom_pid: '1234'
+            kernel_oom_process: 'Web Content'
+            kernel_oom_total_vm: '100kB'
+        - string: 'Web Content[12345]: segfault at 0 ip 00007f00 sp 00007ffe error 4 in libxul.so[7f00+1c000]'
+          enriched:
+            kernel_segv_addr: '0'
+            kernel_segv_comm: 'Web Content'
+            kernel_segv_error: '4'
+            kernel_segv_ip: '00007f00'
+            kernel_segv_pid: '12345'
+            kernel_segv_sp: '00007ffe'
+          numeric:
+            - kernel_segv_pid
+          program: 'kernel'
+          result:
+            kernel_segv_addr: '0'
+            kernel_segv_comm: 'Web Content'
+            kernel_segv_error: '4'
+            kernel_segv_ip: '00007f00'
+            kernel_segv_pid: '12345'
+            kernel_segv_sp: '00007ffe'
+        # a USB error code of more than one word
+        - string: 'usbd_req_re_enumerate: addr=80, set address failed, USB_ERR_SHORT_XFER'
+          enriched:
+            kernel_usb_error: 'USB_ERR_SHORT_XFER'
+            kernel_usb_error_detail: 'addr=80, set address failed, USB_ERR_SHORT_XFER'
+            kernel_usb_func: 'usbd_req_re_enumerate'
+          program: 'kernel'
+          result:
+            kernel_usb_error_detail: 'addr=80, set address failed, USB_ERR_SHORT_XFER'
+            kernel_usb_func: 'usbd_req_re_enumerate'
       negative:
         - 'this is not a kernel line at all'
         - '[UFW BLOCK] IN=eth0 OUT= MAC=00:11:22:33:44:55 SRC=203.0.113.7 DST=192.0.2.1 LEN=60 TOS=0x00 PREC=0x00 TTL=54 ID=1234 DF PROTO=TCP SPT=44444 DPT=22 WINDOW=1024 RES=0x00 SYN URGP=0'

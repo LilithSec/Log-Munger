@@ -184,6 +184,29 @@ $r = $pm->process_item(
 is( $r, undef, 'anchored rule rejects a message with trailing garbage' );
 
 #
+# an early rule is tried ahead of every other, whichever file it came from, and
+# the rest keep their order
+#
+{
+	my @paths;
+	foreach my $yaml (
+		"rules:\n  - { name: first_any, patterns: ['(?<first>.+)'] }\n",
+		"rules:\n  - { name: second_any, patterns: ['(?<second>.+)'] }\n  - { name: second_early, early: true, patterns: ['(?<early>claimed)'] }\n",
+		)
+	{
+		my ( $fh, $path ) = tempfile( 'lm_early_XXXXXX', SUFFIX => '.yaml', TMPDIR => 1, UNLINK => 1 );
+		print {$fh} $yaml;
+		close($fh);
+		push( @paths, $path );
+	}
+	my $early = Log::Munger::LogProcessor->new( 'rules' => \@paths );
+	is( $early->explain_item( 'item' => 'claimed' )->{'rule'},
+		'second_early', 'early: goes ahead of a catch-all in a file loaded before it' );
+	is( $early->explain_item( 'item' => 'anything else' )->{'rule'},
+		'first_any', 'early: the other rules stay in load order' );
+}
+
+#
 # a load that fails must not break the munger it was called on
 #
 {

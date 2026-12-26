@@ -30,8 +30,10 @@ vars_templated:
   # "::ffff:192.0.2.5:48719", and the mapping prefix is dropped so
   # dropbear_src_ip holds the plain address. A trailing :<digits> is read as
   # the port first, the address only taking it when nothing else parses; some
-  # builds write no port at all.
-  DROPBEAR_PEER: '(?:::ffff:(?<dropbear_src_ip>[% IPv4 %])|(?<dropbear_src_ip>[% IP %]))(?::(?<dropbear_src_port>[% INT %]))?'
+  # builds write no port at all. dropbear does not bracket a v6 address, so
+  # "2001:db8::1:5060" is also a valid address, and is tried with the port first
+  # to keep a short port out of it.
+  DROPBEAR_PEER: '(?:::ffff:(?<dropbear_src_ip>[% IPv4 %])(?::(?<dropbear_src_port>[% INT %]))?|(?<dropbear_src_ip>[% IP %]):(?<dropbear_src_port>[% INT %])(?![\w:.])|(?<dropbear_src_ip>[% IP %]))'
   # "Pubkey auth succeeded for 'root' with ssh-ed25519 key SHA256:... from 192.0.2.5:48719"
   # "Password auth succeeded for 'neti' from 192.0.2.5:48719"
   # The key type and fingerprint are present only for public-key auth.
@@ -312,6 +314,32 @@ rules:
         - string: 'Not backgrounding'
           result:
             dropbear_message: 'Not backgrounding'
+        # a v6 peer whose port is short enough to pass for part of the address
+        - string: 'Bad password attempt for ''root'' from 2001:db8::1:5060'
+          enriched:
+            dropbear_method: 'password'
+            dropbear_src_ip: '2001:db8::1'
+            dropbear_src_port: '5060'
+            dropbear_user: 'root'
+          numeric:
+            - dropbear_src_port
+          program: 'dropbear'
+          result:
+            dropbear_method: 'password'
+            dropbear_src_ip: '2001:db8::1'
+            dropbear_src_port: '5060'
+            dropbear_user: 'root'
+        # a v6 peer with no port
+        - string: 'Bad password attempt for ''root'' from 2001:db8::1'
+          enriched:
+            dropbear_method: 'password'
+            dropbear_src_ip: '2001:db8::1'
+            dropbear_user: 'root'
+          program: 'dropbear'
+          result:
+            dropbear_method: 'password'
+            dropbear_src_ip: '2001:db8::1'
+            dropbear_user: 'root'
       negative:
         - ''
         - string: 'Pubkey auth succeeded for ''root'' with ssh-ed25519 key SHA256:AbCdEf0123456789 from 192.0.2.5:48719'

@@ -52,8 +52,9 @@ vars_templated:
   # exists.
   SSH_ANY_USERNAME: '.*'
   # Accepted publickey/password/keyboard-interactive. For publickey OpenSSH
-  # appends the key type + fingerprint ("ssh2: RSA SHA256:...").
-  SSH_ACCEPTED: 'Accepted (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2(?::? (?<ssh_key_type>[% WORD %]) (?<ssh_key_fingerprint>[% NOTSPACE %]))?)?'
+  # appends the key type + fingerprint ("ssh2: RSA SHA256:..."). The type is
+  # hyphenated for a hardware backed key, as in "ED25519-SK".
+  SSH_ACCEPTED: 'Accepted (?<ssh_method>[% SSH_AUTH_METHOD %]) for (?<ssh_user>[% USERNAME %]) from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: ssh2(?::? (?<ssh_key_type>[\w-]+) (?<ssh_key_fingerprint>[% NOTSPACE %]))?)?'
   # Failed password/publickey, optionally "for invalid user X". OpenSSH before
   # 5.x leaves the port off, and Solaris/macOS write the username as
   # "<invalid username>", which SSH_ANY_USERNAME takes.
@@ -1187,6 +1188,25 @@ rules:
             ssh_src_ip: '203.0.113.7'
             ssh_src_port: '44004'
             ssh_user: 'x 192.0.2.99 port 1: y'
+        # a hardware backed key
+        - string: 'Accepted publickey for alice from 192.0.2.5 port 40000 ssh2: ED25519-SK SHA256:abcdef'
+          enriched:
+            ssh_key_fingerprint: 'SHA256:abcdef'
+            ssh_key_type: 'ED25519-SK'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'alice'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_key_fingerprint: 'SHA256:abcdef'
+            ssh_key_type: 'ED25519-SK'
+            ssh_method: 'publickey'
+            ssh_src_ip: '192.0.2.5'
+            ssh_src_port: '40000'
+            ssh_user: 'alice'
       negative:
         - 'this is not an sshd line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

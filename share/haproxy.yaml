@@ -63,7 +63,8 @@ vars_templated:
   # "proxy backend1 has no server available!"
   HAPROXY_NO_SERVER: '(?:backend|proxy) (?<haproxy_backend>[% NOTSPACE %]) has no server available!(?: [% GREEDYDATA %])?'
   # "Connect from 192.0.2.5:49152 to 192.0.2.1:443 (frontend/HTTP)"
-  HAPROXY_CONNECT: 'Connect from (?<haproxy_client_ip>[% IP %]):(?<haproxy_client_port>[% INT %]) to (?<haproxy_dst_ip>[% IP %]):(?<haproxy_dst_port>[% INT %]) \((?<haproxy_frontend>[^/]*)/(?<haproxy_mode>[^)]*)\)'
+  # The "::ffff:" mapping prefix is dropped as in HAPROXY_HEAD.
+  HAPROXY_CONNECT: 'Connect from (?:::ffff:(?<haproxy_client_ip>[% IPv4 %])|(?<haproxy_client_ip>[% IP %])):(?<haproxy_client_port>[% INT %]) to (?:::ffff:(?<haproxy_dst_ip>[% IPv4 %])|(?<haproxy_dst_ip>[% IP %])):(?<haproxy_dst_port>[% INT %]) \((?<haproxy_frontend>[^/]*)/(?<haproxy_mode>[^)]*)\)'
 vars_tests:
   HAPROXY_HEAD:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
@@ -237,6 +238,26 @@ rules:
             haproxy_req_headers: 'example.com|curl/8.0'
             haproxy_res_headers: 'text/html'
             haproxy_request: 'GET / HTTP/1.1'
+        # v4 peers on a dual-stack socket
+        - string: 'Connect from ::ffff:192.0.2.5:49152 to ::ffff:192.0.2.1:443 (http-in/HTTP)'
+          enriched:
+            haproxy_client_ip: '192.0.2.5'
+            haproxy_client_port: '49152'
+            haproxy_dst_ip: '192.0.2.1'
+            haproxy_dst_port: '443'
+            haproxy_frontend: 'http-in'
+            haproxy_mode: 'HTTP'
+          numeric:
+            - haproxy_client_port
+            - haproxy_dst_port
+          program: 'haproxy'
+          result:
+            haproxy_client_ip: '192.0.2.5'
+            haproxy_client_port: '49152'
+            haproxy_dst_ip: '192.0.2.1'
+            haproxy_dst_port: '443'
+            haproxy_frontend: 'http-in'
+            haproxy_mode: 'HTTP'
       negative:
         - 'this is not a haproxy line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

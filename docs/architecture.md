@@ -60,7 +60,8 @@ Key points:
 
 1. If the item is a bare string, wrap it as `{ MESSAGE => $string }`. A non-hash,
    non-string item yields no match.
-2. Walk the compiled rules in load order. For each rule:
+2. Walk the compiled rules, those marked `early` first and otherwise in load order. For each
+   rule:
    - Gates, ANDed :: Every gate's field value must hit one of the gate's literals or
      regexps. An absent, undef, or non-scalar field fails the gate, and any failing gate
      skips the rule.

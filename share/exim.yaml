@@ -59,7 +59,16 @@ vars_templated:
   #  P=esmtp S=1234 id=<abc@x>". Sender may be "<>" for bounces (captured as
   #  the literal token). The H= host clause and later key=value fields are all
   #  optional so we tolerate the many arrival variants.
-  EXIM_ARRIVAL: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag><=) (?<exim_sender>[% NOTSPACE %])(?: H=[% EXIM_HOST_INFO %])?(?: P=(?<exim_proto>[% NOTSPACE %]))?(?: S=(?<exim_size>[% INT %]))?(?: id=(?<exim_id>[% NOTSPACE %]))?(?: [% GREEDYDATA %])?'
+  #
+  # With TLS, authentication, and the log_selector items a full line is more like
+  #
+  #   1rABCD-0001Ab-2x <= sender@example.com H=mail.example.com [203.0.113.7]:4444 I=[192.0.2.1]:25 P=esmtpsa X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=no A=login:neti S=1234 id=abc@x
+  #
+  # A local submission has U=<user> in place of the host, and a bounce has R= with
+  # the id of the message that bounced. They are read in the order exim writes
+  # them. A= is the authenticator and the account it accepted. Anything else
+  # ahead of S= or between that and id=, such as K or M8S=0, is stepped over.
+  EXIM_ARRIVAL: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag><=) (?<exim_sender>[% NOTSPACE %])(?: R=(?<exim_bounced_msgid>[% NOTSPACE %]))?(?: H=[% EXIM_HOST_INFO %])?[% EXIM_CONN_INFO %](?: U=(?<exim_ident>[% NOTSPACE %]))?(?: P=(?<exim_proto>[% NOTSPACE %]))?(?: X=(?<exim_tls_cipher>[% NOTSPACE %]))?(?: CV=(?<exim_tls_cert_verified>[% WORD %]))?(?: DN="[^"]*")?(?: SNI=(?<exim_tls_sni>[% NOTSPACE %]))?(?: A=(?<exim_authenticator>[^:\s]+)(?::(?<exim_auth_user>[% NOTSPACE %]))?)?(?: (?!S=|T=)[A-Z][A-Z0-9]*(?:=[% NOTSPACE %])?)*(?: S=(?<exim_size>[% INT %]))?(?: (?!T=)[A-Z][A-Z0-9]*(?:=[% NOTSPACE %])?)*(?: id=(?<exim_id>[% NOTSPACE %]))?(?: [% GREEDYDATA %])?'
   # Delivery: "<msgid> => recipient@example.net R=dnslookup T=remote_smtp
   #  H=mx.example.net [198.51.100.2] X=TLS1.3 C=\"250 OK\"".
   # The H= here is the far end of an outbound connection rather than an
@@ -76,7 +85,11 @@ vars_templated:
   # Failed / bounce: "<msgid> ** recipient@example.net R=dnslookup
   #  T=remote_smtp: SMTP error from remote mail server after RCPT TO:<...>:
   #  550 No such user". The trailing free-text after the ": " is the error.
-  EXIM_FAILED: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag>\*\*) (?<exim_recipient>[% NOTSPACE %])(?: R=(?<exim_router>[% NOTSPACE %]))?(?: T=(?<exim_transport>[% NOTSPACE %]))?: (?<exim_error>[% GREEDYDATA %])'
+  #
+  # When it was a remote server that refused it the host is named ahead of the
+  # error, as on a delivery, with the TLS details of the connection after it:
+  #   1rABCD-0001Ab-2x ** a@example.net R=dnslookup T=remote_smtp H=mx.example.net [198.51.100.2] X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=yes: SMTP error from remote mail server after RCPT TO:<a@example.net>: 550 No such user
+  EXIM_FAILED: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_flag>\*\*) (?<exim_recipient>[% NOTSPACE %])(?: R=(?<exim_router>[% NOTSPACE %]))?(?: T=(?<exim_transport>[% NOTSPACE %]))?(?: H=(?:(?<exim_h_host>[% HOSTNAME %]) )?\[(?<exim_dst_ip>[% IP %])\](?::(?<exim_dst_port>[% INT %]))?)?[% EXIM_CONN_INFO %](?: DN="[^"]*")?: (?<exim_error>[% GREEDYDATA %])'
   # Completed: "<msgid> Completed".
   EXIM_COMPLETED: '[% EXIM_PID %](?<exim_msgid>[% NOTSPACE %]) (?<exim_completed>Completed)(?: [% GREEDYDATA %])?'
   # Connection-time rejection (NO message id): "H=(helo) [203.0.113.7]
@@ -791,6 +804,114 @@ rules:
           program: 'exim'
           result:
             exim_message: 'SMTP protocol synchronization error (next input sent too soon: pipelining was not advertised): rejected "X" H=[192.0.2.99] next input="" H=(helo) [203.0.113.7] next input="QUIT\r\n"'
+        # an arrival with everything on it
+        - string: '1rABCD-0001Ab-2x <= sender@example.com H=mail.example.com (helo) [203.0.113.7]:4444 I=[192.0.2.1]:25 P=esmtpsa X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=no DN="CN=a b" SNI=mail.example.org A=login:neti K S=1234 M8S=0 id=abc@x'
+          enriched:
+            exim_auth_user: 'neti'
+            exim_authenticator: 'login'
+            exim_flag: '<='
+            exim_h_host: 'mail.example.com'
+            exim_helo: 'helo'
+            exim_id: 'abc@x'
+            exim_local_ip: '192.0.2.1'
+            exim_local_port: '25'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_proto: 'esmtpsa'
+            exim_sender: 'sender@example.com'
+            exim_size: '1234'
+            exim_src_ip: '203.0.113.7'
+            exim_src_port: '4444'
+            exim_tls_cert_verified: 'no'
+            exim_tls_cipher: 'TLS1.3:TLS_AES_256_GCM_SHA384:256'
+            exim_tls_sni: 'mail.example.org'
+          numeric:
+            - exim_local_port
+            - exim_size
+            - exim_src_port
+          program: 'exim'
+          result:
+            exim_auth_user: 'neti'
+            exim_authenticator: 'login'
+            exim_flag: '<='
+            exim_h_host: 'mail.example.com'
+            exim_helo: 'helo'
+            exim_id: 'abc@x'
+            exim_local_ip: '192.0.2.1'
+            exim_local_port: '25'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_proto: 'esmtpsa'
+            exim_sender: 'sender@example.com'
+            exim_size: '1234'
+            exim_src_ip: '203.0.113.7'
+            exim_src_port: '4444'
+            exim_tls_cert_verified: 'no'
+            exim_tls_cipher: 'TLS1.3:TLS_AES_256_GCM_SHA384:256'
+            exim_tls_sni: 'mail.example.org'
+        # a local submission
+        - string: '1rABCD-0001Ab-2x <= root@example.com U=root P=local S=456'
+          enriched:
+            exim_flag: '<='
+            exim_ident: 'root'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_proto: 'local'
+            exim_sender: 'root@example.com'
+            exim_size: '456'
+          numeric:
+            - exim_size
+          program: 'exim'
+          result:
+            exim_flag: '<='
+            exim_ident: 'root'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_proto: 'local'
+            exim_sender: 'root@example.com'
+            exim_size: '456'
+        # a bounce
+        - string: '1rABCE-0001Ab-2x <= <> R=1rABCD-0001Ab-2x U=exim P=local S=2456'
+          enriched:
+            exim_bounced_msgid: '1rABCD-0001Ab-2x'
+            exim_flag: '<='
+            exim_ident: 'exim'
+            exim_msgid: '1rABCE-0001Ab-2x'
+            exim_proto: 'local'
+            exim_sender: '<>'
+            exim_size: '2456'
+          numeric:
+            - exim_size
+          program: 'exim'
+          result:
+            exim_bounced_msgid: '1rABCD-0001Ab-2x'
+            exim_flag: '<='
+            exim_ident: 'exim'
+            exim_msgid: '1rABCE-0001Ab-2x'
+            exim_proto: 'local'
+            exim_sender: '<>'
+            exim_size: '2456'
+        # a bounce from a remote server
+        - string: '1rABCD-0001Ab-2x ** a@example.net R=dnslookup T=remote_smtp H=mx.example.net [198.51.100.2] X=TLS1.3:TLS_AES_256_GCM_SHA384:256 CV=yes: SMTP error from remote mail server after RCPT TO:<a@example.net>: 550 No such user'
+          enriched:
+            exim_dst_ip: '198.51.100.2'
+            exim_error: 'SMTP error from remote mail server after RCPT TO:<a@example.net>: 550 No such user'
+            exim_flag: '**'
+            exim_h_host: 'mx.example.net'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_recipient: 'a@example.net'
+            exim_router: 'dnslookup'
+            exim_tls_cert_verified: 'yes'
+            exim_tls_cipher: 'TLS1.3:TLS_AES_256_GCM_SHA384:256'
+            exim_transport: 'remote_smtp'
+          program: 'exim'
+          result:
+            exim_dst_ip: '198.51.100.2'
+            exim_error: 'SMTP error from remote mail server after RCPT TO:<a@example.net>: 550 No such user'
+            exim_flag: '**'
+            exim_h_host: 'mx.example.net'
+            exim_msgid: '1rABCD-0001Ab-2x'
+            exim_recipient: 'a@example.net'
+            exim_router: 'dnslookup'
+            exim_tls_cert_verified: 'yes'
+            exim_tls_cipher: 'TLS1.3:TLS_AES_256_GCM_SHA384:256'
+            exim_transport: 'remote_smtp'
       negative:
         - 'this is not an exim line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

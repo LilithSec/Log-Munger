@@ -46,10 +46,12 @@ vars_templated:
   # "conn=1000 op=0 RESULT tag=97 err=49 text="
   #
   # err=0 is success and err=49 is invalid credentials. qtime/etime appear on
-  # newer slapd and are left to the trailing GREEDYDATA. The result of an
-  # extended operation names its oid, which may be empty, and no tag:
+  # newer slapd and are stepped over. The result of an extended operation names
+  # its oid, which may be empty, and no tag:
   #   conn=1000 op=0 RESULT oid= err=1 text=TLS already started
-  SLAPD_RESULT: 'conn=(?<slapd_conn>[% INT %]) op=(?<slapd_op>[% INT %]) RESULT (?:oid=(?<slapd_oid>\S*) )?(?:tag=(?<slapd_tag>[% INT %]) )?err=(?<slapd_err>[% INT %])(?: qtime=[% NOTSPACE %])?(?: etime=[% NOTSPACE %])?(?: text=(?<slapd_text>[% GREEDYDATA %]))?'
+  # That of a search says so, and how many entries it returned:
+  #   conn=1000 op=1 SEARCH RESULT tag=101 err=32 qtime=0.000010 etime=0.000100 nentries=0 text=
+  SLAPD_RESULT: 'conn=(?<slapd_conn>[% INT %]) op=(?<slapd_op>[% INT %]) (?:(?<slapd_operation>SEARCH) )?RESULT (?:oid=(?<slapd_oid>\S*) )?(?:tag=(?<slapd_tag>[% INT %]) )?err=(?<slapd_err>[% INT %])(?: qtime=[% NOTSPACE %])?(?: etime=[% NOTSPACE %])?(?: nentries=(?<slapd_nentries>[% INT %]))?(?: text=(?<slapd_text>[% GREEDYDATA %]))?'
   # "conn=1000 op=1 SRCH base="dc=example,dc=com" scope=2 deref=0
   #  filter="(uid=neti)""
   SLAPD_SEARCH: 'conn=(?<slapd_conn>[% INT %]) op=(?<slapd_op>[% INT %]) SRCH base="(?<slapd_base>[^"]*)" scope=(?<slapd_scope>[% INT %]) deref=(?<slapd_deref>[% INT %]) filter="(?<slapd_filter>.*)"'
@@ -162,6 +164,7 @@ convert:
   slapd_dst_port: int
   slapd_tag: int
   slapd_err: int
+  slapd_nentries: int
   slapd_scope: int
   slapd_deref: int
   slapd_ssf: int
@@ -288,6 +291,31 @@ rules:
             slapd_oid: ''
             slapd_err: '1'
             slapd_text: 'TLS already started'
+        # the result of a search
+        - string: 'conn=1000 op=1 SEARCH RESULT tag=101 err=32 qtime=0.000010 etime=0.000100 nentries=0 text='
+          enriched:
+            slapd_conn: '1000'
+            slapd_err: '32'
+            slapd_nentries: '0'
+            slapd_op: '1'
+            slapd_operation: 'SEARCH'
+            slapd_tag: '101'
+            slapd_text: ''
+          numeric:
+            - slapd_conn
+            - slapd_err
+            - slapd_nentries
+            - slapd_op
+            - slapd_tag
+          program: 'slapd'
+          result:
+            slapd_conn: '1000'
+            slapd_err: '32'
+            slapd_nentries: '0'
+            slapd_op: '1'
+            slapd_operation: 'SEARCH'
+            slapd_tag: '101'
+            slapd_text: ''
       negative:
         - 'this is not a slapd line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

@@ -25,8 +25,11 @@ vars_templated:
   # A ban going in, e.g.:
   #   banned 192.0.2.7 expires=1785727347
   #   banned cidr 192.0.2.0/24 expires=0
-  KUR_BAN_IP: '(?<kur_action>banned) (?<kur_ip>[% IP %]) expires=(?<kur_expires>[% INT %])'
-  KUR_BAN_CIDR: '(?<kur_action>banned) cidr (?<kur_cidr>[% KUR_CIDR %]) expires=(?<kur_expires>[% INT %])'
+  # One made while an earlier unban of the same thing was still being retried
+  # says that as well:
+  #   banned 192.0.2.7 expires=1785727347, cancelling pending unban retry
+  KUR_BAN_IP: '(?<kur_action>banned) (?<kur_ip>[% IP %]) expires=(?<kur_expires>[% INT %])(?:, (?<kur_ban_note>cancelling pending unban retry))?'
+  KUR_BAN_CIDR: '(?<kur_action>banned) cidr (?<kur_cidr>[% KUR_CIDR %]) expires=(?<kur_expires>[% INT %])(?:, (?<kur_ban_note>cancelling pending unban retry))?'
   # An existing ban having its clock pushed back because the offender came back,
   # e.g.:
   #   refreshed ban of 192.0.2.7 expires=1785727347
@@ -309,6 +312,35 @@ rules:
         - string: 'some future kur message'
           result:
             kur_message: 'some future kur message'
+        # a ban made while an unban was being retried
+        - string: 'banned 192.0.2.7 expires=1785727347, cancelling pending unban retry'
+          enriched:
+            kur_action: 'banned'
+            kur_ban_note: 'cancelling pending unban retry'
+            kur_expires: '1785727347'
+            kur_ip: '192.0.2.7'
+          numeric:
+            - kur_expires
+          program: 'kur-sshd'
+          result:
+            kur_action: 'banned'
+            kur_ban_note: 'cancelling pending unban retry'
+            kur_expires: '1785727347'
+            kur_ip: '192.0.2.7'
+        - string: 'banned cidr 192.0.2.0/24 expires=0, cancelling pending unban retry'
+          enriched:
+            kur_action: 'banned'
+            kur_ban_note: 'cancelling pending unban retry'
+            kur_cidr: '192.0.2.0/24'
+            kur_expires: '0'
+          numeric:
+            - kur_expires
+          program: 'kur-sshd'
+          result:
+            kur_action: 'banned'
+            kur_ban_note: 'cancelling pending unban retry'
+            kur_cidr: '192.0.2.0/24'
+            kur_expires: '0'
       negative:
         - ''
         - string: 'banned 192.0.2.7 expires=1785727347'

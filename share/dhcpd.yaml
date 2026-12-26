@@ -32,9 +32,11 @@ vars_templated:
   # The parenthetical after the requested IP is the server the client picked.
   DHCP_REQUEST: '(?<dhcp_type>DHCPREQUEST) for (?<dhcp_ip>[% IP %])(?: \((?<dhcp_server_ip>[% IP %])\))? from (?<dhcp_mac>[% MAC %])(?: \((?<dhcp_hostname>[% NOTSPACE %])\))?[% DHCP_VIA %]'
   # "DHCPRELEASE of 192.0.2.50 from aa:bb:cc:dd:ee:ff via eth0 (found)"
+  # "DHCPRELEASE of 192.0.2.50 from aa:bb:cc:dd:ee:ff (myhost) via eth0 (found)"
   # "DHCPDECLINE of 192.0.2.50 from aa:bb:cc:dd:ee:ff via eth0: abandoned"
-  # RELEASE/DECLINE use "of <ip> from <mac>".
-  DHCP_RELEASE: '(?<dhcp_type>DHCPRELEASE|DHCPDECLINE) of (?<dhcp_ip>[% IP %]) from (?<dhcp_mac>[% MAC %])[% DHCP_VIA %]'
+  # RELEASE/DECLINE use "of <ip> from <mac>" with an optional client hostname
+  # clause.
+  DHCP_RELEASE: '(?<dhcp_type>DHCPRELEASE|DHCPDECLINE) of (?<dhcp_ip>[% IP %]) from (?<dhcp_mac>[% MAC %])(?: \((?<dhcp_hostname>[% NOTSPACE %])\))?[% DHCP_VIA %]'
   # "DHCPDISCOVER from aa:bb:cc:dd:ee:ff (myhost) via eth0"
   # "DHCPDISCOVER from aa:bb:cc:dd:ee:ff via eth0: network 192.0.2.0/24: no free leases"
   # DISCOVER has no lease IP; the client hostname clause is optional.
@@ -321,6 +323,23 @@ rules:
         - string: 'All rights reserved.'
           result:
             dhcp_banner: 'All rights reserved.'
+        # a release from a client that gave its name
+        - string: 'DHCPRELEASE of 192.0.2.50 from aa:bb:cc:dd:ee:ff (myhost) via eth0 (found)'
+          enriched:
+            dhcp_hostname: 'myhost'
+            dhcp_iface: 'eth0'
+            dhcp_ip: '192.0.2.50'
+            dhcp_mac: 'aa:bb:cc:dd:ee:ff'
+            dhcp_message: '(found)'
+            dhcp_type: 'DHCPRELEASE'
+          program: 'dhcpd'
+          result:
+            dhcp_hostname: 'myhost'
+            dhcp_iface: 'eth0'
+            dhcp_ip: '192.0.2.50'
+            dhcp_mac: 'aa:bb:cc:dd:ee:ff'
+            dhcp_message: '(found)'
+            dhcp_type: 'DHCPRELEASE'
       negative:
         - 'this is not a dhcpd line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'
