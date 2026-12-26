@@ -80,7 +80,16 @@ vars_templated:
   # The server ending the session itself, naming the peer:
   #   Disconnecting invalid user admin 203.0.113.7 port 44004: Change of username or service not allowed: (admin,ssh-connection) -> (user,ssh-connection) [preauth]
   #   Disconnecting authenticating user root 203.0.113.7 port 44004: Too many authentication failures [preauth]
-  SSH_DISCONNECTING: 'Disconnecting (?:(?<ssh_conn_state>authenticating|invalid) )?user (?<ssh_user>[% SSH_ANY_USERNAME %]) (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_disconnect_reason>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
+  #
+  # The reason is sshd's own text except on the first of those, which repeats
+  # the old and new names, both the client's. There the last " <ip> port <n>: "
+  # may be one planted in the new name, and the first one planted in the old, so
+  # such a line may hold only the one. SSH_DISCONNECTING_UNTRUSTED takes the
+  # rest.
+  SSH_DISCONNECTING: 'Disconnecting (?:(?<ssh_conn_state>authenticating|invalid) )?user (?!(?=.*not allowed: \().* port \d+: .* port \d+: )(?<ssh_user>[% SSH_ANY_USERNAME %]) (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_disconnect_reason>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
+  # The same when there is no telling which address is the peer's. The text is
+  # kept and no address is taken from it.
+  SSH_DISCONNECTING_UNTRUSTED: 'Disconnecting (?:(?<ssh_conn_state>authenticating|invalid) )?user (?<ssh_disconnect_detail>.*)'
   # ------------------------------------------------------------------
   # New (additive) message types.
   # ------------------------------------------------------------------
@@ -274,6 +283,13 @@ vars_templated:
   # is the one to trust.
   SSH_TCPWRAP_REFUSED: 'refused connect from (?<ssh_src_host>\S+) \((?:::ffff:(?<ssh_src_ip>[% IPv4 %])|(?<ssh_src_ip>[% IP %]))\)'
 vars_tests:
+  SSH_DISCONNECTING_UNTRUSTED:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'Disconnecting invalid user a 192.0.2.1 port 1: x 192.0.2.2 port 2: y'
+        result: 'Disconnecting invalid user a 192.0.2.1 port 1: x 192.0.2.2 port 2: y'
+    negative:
+      - 'Disconnecting: Too many authentication failures [preauth]'
   SSH_ACCEPTED:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -713,6 +729,8 @@ rules:
       - SSH_CONN_CLOSED
       - SSH_DISCONNECT
       - SSH_DISCONNECTING
+      # after the one it is the fallback for
+      - SSH_DISCONNECTING_UNTRUSTED
       - SSH_ACCEPTED_CERT
       - SSH_MAX_AUTH
       - SSH_TOO_MANY
@@ -1141,6 +1159,34 @@ rules:
             ssh_level: 'fatal'
             ssh_error: 'Read from socket failed: Connection reset by peer'
             ssh_preauth: 'preauth'
+        # an address planted in the new name, after the real one
+        - string: 'Disconnecting invalid user admin 203.0.113.7 port 44004: Change of username or service not allowed: (admin,ssh-connection) -> (x 192.0.2.99 port 1: y,ssh-connection) [preauth]'
+          enriched:
+            ssh_conn_state: 'invalid'
+            ssh_disconnect_detail: 'admin 203.0.113.7 port 44004: Change of username or service not allowed: (admin,ssh-connection) -> (x 192.0.2.99 port 1: y,ssh-connection) [preauth]'
+          program: 'sshd'
+          result:
+            ssh_conn_state: 'invalid'
+            ssh_disconnect_detail: 'admin 203.0.113.7 port 44004: Change of username or service not allowed: (admin,ssh-connection) -> (x 192.0.2.99 port 1: y,ssh-connection) [preauth]'
+        # an address planted in the name, ahead of the real one
+        - string: 'Disconnecting authenticating user x 192.0.2.99 port 1: y 203.0.113.7 port 44004: Too many authentication failures [preauth]'
+          enriched:
+            ssh_conn_state: 'authenticating'
+            ssh_disconnect_reason: 'Too many authentication failures'
+            ssh_preauth: 'preauth'
+            ssh_src_ip: '203.0.113.7'
+            ssh_src_port: '44004'
+            ssh_user: 'x 192.0.2.99 port 1: y'
+          numeric:
+            - ssh_src_port
+          program: 'sshd'
+          result:
+            ssh_conn_state: 'authenticating'
+            ssh_disconnect_reason: 'Too many authentication failures'
+            ssh_preauth: 'preauth'
+            ssh_src_ip: '203.0.113.7'
+            ssh_src_port: '44004'
+            ssh_user: 'x 192.0.2.99 port 1: y'
       negative:
         - 'this is not an sshd line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

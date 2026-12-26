@@ -11,8 +11,8 @@ BEGIN {
 }
 
 #
-# The shipped postfix rules carry a file-level decompose that kv-splits
-# postfix_keyvalue_data and re-groks the relay/delays/command-counter blobs.
+# The shipped postfix rules carry a file-level decompose that takes
+# postfix_keyvalue_data apart and re-groks the relay/delays/command-counter blobs.
 #
 my $m = Log::Munger->new( 'rules' => [ 'base', 'postfix' ] );
 

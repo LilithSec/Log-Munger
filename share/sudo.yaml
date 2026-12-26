@@ -10,7 +10,7 @@
 #       <user> : TTY=... ; PWD=... ; USER=... ; COMMAND=...
 #     The "KEY=VALUE ; KEY=VALUE" blob is captured whole as sudo_kv and then
 #     split into sudo_TTY / sudo_PWD / sudo_USER / sudo_COMMAND by the
-#     file-level decompose (kv, field_split ' ; ').
+#     file-level decompose, with SUDO_KV.
 #   * the pam_unix session line:
 #       pam_unix(sudo:session): session opened for user root(uid=0) by neti(uid=1000)
 includes:
@@ -35,6 +35,17 @@ vars_templated:
   # classic sudo command line -- the invoking user, then the KEY=VALUE ; ...
   # blob (captured whole for the decompose step below).
   SUDO_COMMAND: '[% SUDO_USER_PAD %](?<sudo_user>[% USERNAME %]) : (?<sudo_kv>[% SUDO_KV_START %][% GREEDYDATA %])'
+  # The blob taken apart in sudo's own key order, for the decompose below.
+  #
+  # The values are not escaped and two of them are the invoking user's to choose:
+  # the directory sudo was run from and the command's arguments. Splitting on
+  # " ; " cuts "sh -c id ; rm -rf /srv" short, and lets a directory named
+  # "x ; USER=nobody ; COMMAND=/bin/true" stand in for the real user and
+  # command. Here COMMAND= takes the rest of the line. USER= sits between the
+  # two, so with more than one there is no telling which is sudo's, and the same
+  # goes for COMMAND= after an ENV=. Those are refused, which leaves the blob
+  # whole in sudo_kv.
+  SUDO_KV: '(?!.* ; USER=.* ; USER=)(?!.* ; ENV=.* ; COMMAND=.* ; COMMAND=)(?:TTY=(?<sudo_TTY>\S+) ; )?(?:CHROOT=(?<sudo_CHROOT>.*?) ; )?(?:PWD=(?<sudo_PWD>.*?) ; )?USER=(?<sudo_USER>[^;]*?)(?: ; GROUP=(?<sudo_GROUP>[^;]*?))?(?: ; TSID=(?<sudo_TSID>\S+))?(?: ; ENV=(?<sudo_ENV>.*?))? ; COMMAND=(?<sudo_COMMAND>.*)'
   # pam_unix session open/close line.
   SUDO_SESSION: 'pam_unix\(sudo:session\): session (?<sudo_session_action>opened|closed) for user (?<sudo_target_user>[% USERNAME %])(?:\(uid=(?<sudo_target_uid>[% INT %])\))?(?: by (?<sudo_by_user>[% USERNAME %])\(uid=(?<sudo_by_uid>[% INT %])\))?'
   # --- security-relevant DENIALS -------------------------------------------
@@ -68,6 +79,16 @@ vars_templated:
   # it lives here behind the sudo gate rather than in the gateless pam.yaml.
   SUDO_PASSWORD_FAILED: 'failed to get password: (?<sudo_error>[% GREEDYDATA %])'
 vars_tests:
+  SUDO_KV:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'TTY=pts/0 ; PWD=/home/neti ; USER=root ; COMMAND=/bin/ls -la'
+        result: 'TTY=pts/0 ; PWD=/home/neti ; USER=root ; COMMAND=/bin/ls -la'
+      - string: 'PWD=/ ; USER=root ; GROUP=wheel ; TSID=000001 ; ENV=A=1 ; COMMAND=/bin/sh -c id ; ls'
+        result: 'PWD=/ ; USER=root ; GROUP=wheel ; TSID=000001 ; ENV=A=1 ; COMMAND=/bin/sh -c id ; ls'
+    negative:
+      - 'TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
+      - 'PWD=/ ; USER=root ; ENV=A=1 ; COMMAND=/bin/true ; COMMAND=/bin/sh'
   SUDO_COMMAND:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -179,12 +200,12 @@ convert:
   sudo_uid: int
   sudo_euid: int
 # Split the classic "KEY=VALUE ; KEY=VALUE" command blob (captured as sudo_kv)
-# into per-key fields, namespaced with sudo_ .
+# into per-key fields, namespaced with sudo_ . See SUDO_KV for why this is a
+# pattern and not a kv split.
 decompose:
   - field: sudo_kv
-    type: kv
-    field_split: ' ; '
-    prefix: 'sudo_'
+    type: pattern
+    pattern: SUDO_KV
     remove: true
     tests:
       - input: 'TTY=pts/0 ; PWD=/home/neti ; USER=root ; COMMAND=/bin/ls -la'
@@ -198,6 +219,18 @@ decompose:
           sudo_PWD: '/'
           sudo_USER: 'root'
           sudo_COMMAND: '/usr/local/etc/snmp-extends/bind'
+      # a command holding the separator is kept whole
+      - input: 'TTY=pts/0 ; PWD=/home/neti ; USER=root ; GROUP=wheel ; COMMAND=/bin/sh -c id ; rm -rf /srv'
+        result:
+          sudo_TTY: 'pts/0'
+          sudo_PWD: '/home/neti'
+          sudo_USER: 'root'
+          sudo_GROUP: 'wheel'
+          sudo_COMMAND: '/bin/sh -c id ; rm -rf /srv'
+      # a directory named to pass for the rest of the blob... nothing is taken
+      - input: 'TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
+        result:
+          sudo_kv: 'TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
   # pam_unix auth-failure blob (space-separated) -> sudo_logname / sudo_uid /
   # sudo_euid / sudo_tty / sudo_ruser / sudo_rhost / sudo_user. Empty values
   # (e.g. "rhost= ") yield empty-string fields.
@@ -325,6 +358,28 @@ rules:
         - string: 'failed to get password: Conversation failure'
           result:
             sudo_error: 'Conversation failure'
+        # a command holding the separator is kept whole
+        - string: 'neti : TTY=pts/0 ; PWD=/home/neti ; USER=root ; ENV=A=1 B=2 ; COMMAND=/bin/sh -c id ; rm -rf /srv'
+          enriched:
+            sudo_COMMAND: '/bin/sh -c id ; rm -rf /srv'
+            sudo_ENV: 'A=1 B=2'
+            sudo_PWD: '/home/neti'
+            sudo_TTY: 'pts/0'
+            sudo_USER: 'root'
+            sudo_user: 'neti'
+          program: 'sudo'
+          result:
+            sudo_kv: 'TTY=pts/0 ; PWD=/home/neti ; USER=root ; ENV=A=1 B=2 ; COMMAND=/bin/sh -c id ; rm -rf /srv'
+            sudo_user: 'neti'
+        # a directory named to pass for the rest of the line... nothing is taken
+        - string: 'neti : TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
+          enriched:
+            sudo_kv: 'TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
+            sudo_user: 'neti'
+          program: 'sudo'
+          result:
+            sudo_kv: 'TTY=pts/0 ; PWD=/tmp/x ; USER=nobody ; COMMAND=/bin/true ; USER=root ; COMMAND=/bin/sh'
+            sudo_user: 'neti'
       negative:
         - 'this is not a valid sudo line at all'
         - string: 'neti : TTY=pts/0 ; PWD=/home/neti ; USER=root ; COMMAND=/bin/ls -la'

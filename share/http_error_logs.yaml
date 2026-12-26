@@ -88,7 +88,17 @@ vars_templated:
   # The request line is the one value with spaces, and it is held to
   # "<method> <uri>[ HTTP/<version>]". The cost is that a client can make its
   # own lines yield no address, never someone else's.
+  #
+  # All of that relies on nginx's tail being there, and nginx cuts a line off at
+  # 2048 bytes. HTTP_ERROR_NGINX_WHOLE is what keeps a line padded to that length
+  # from ending in a planted tail alone. It only knows nginx's own limit... a
+  # syslog transport that cuts lines shorter than that reopens the hole.
   HTTP_ERROR_NGINX_TAIL: '(?:, client: (?:::ffff:(?<http_error_client_ip>[% IPv4 %])|(?<http_error_client_ip>[% HOSTNAMEorIP %])))?(?:, server: (?<http_error_server>\S*))?(?:, login: "(?<http_error_login>\S*)")?(?:, request: "(?<http_error_request>\S+ \S+(?: HTTP/[\d.]+)?)")?(?:, subrequest: "(?<http_error_subrequest>\S*)")?(?:, upstream: "(?<http_error_upstream>\S*)")?(?:, host: "(?<http_error_host>\S*)")?(?:, referrer: "(?<http_error_referrer>\S*)")?'
+  # That what is left of the line is short enough for nginx not to have cut it
+  # off, so its tail is really there. The limit is 2048 bytes with up to about 60
+  # used by the head, and a line with anything non-ASCII in it may have been
+  # decoded, at up to four bytes to a character, so it is held to a quarter.
+  HTTP_ERROR_NGINX_WHOLE: '(?!.{1950})(?!(?=.*[^\x00-\x7F]).{480})'
   # nginx: ts [level] pid#tid: *conn message[, client: .., server: .., ...]
   #
   # Some journal setups leave nginx's syslog tag at the front of the body,
@@ -97,9 +107,10 @@ vars_templated:
   #
   # The message stops at the first ", client: ". When the tail from there does
   # not parse to the end of the line -- a second tail, or a value with a space
-  # in it -- the whole rest of the line is the message and no tail field,
-  # address included, is taken. See HTTP_ERROR_NGINX_TAIL.
-  HTTP_ERROR_NGINX: '(?:[\w.-]+ nginx(?:\[[% POSINT %]\])?: ){0,2}(?<http_error_timestamp>[% HTTP_ERROR_NGINX_DATE %]) \[(?<http_error_loglevel>[% LOGLEVEL %])\] (?<http_error_pid>[% POSINT %])#(?<http_error_tid>[% NUMBER %]): (?:\*(?<http_error_connectionid>[% NUMBER %]) )?(?:(?<http_error_message>(?:(?!, client: ).)*?)[% HTTP_ERROR_NGINX_TAIL %]|(?<http_error_message>.*))'
+  # in it -- or the line is long enough to have been cut off, the whole rest of
+  # the line is the message and no tail field, address included, is taken. See
+  # HTTP_ERROR_NGINX_TAIL.
+  HTTP_ERROR_NGINX: '(?:[\w.-]+ nginx(?:\[[% POSINT %]\])?: ){0,2}(?<http_error_timestamp>[% HTTP_ERROR_NGINX_DATE %]) \[(?<http_error_loglevel>[% LOGLEVEL %])\] (?<http_error_pid>[% POSINT %])#(?<http_error_tid>[% NUMBER %]): (?:\*(?<http_error_connectionid>[% NUMBER %]) )?(?:[% HTTP_ERROR_NGINX_WHOLE %](?<http_error_message>(?:(?!, client: ).)*?)[% HTTP_ERROR_NGINX_TAIL %]|(?<http_error_message>.*))'
   # The "2011-12-25 17:09:20: (http_auth.c.875) " head of a lighttpd line. The
   # timestamp is missing through syslog, and some builds drop the "(".
   HTTP_ERROR_LIGHTTPD_HEAD: '(?:(?<http_error_timestamp>[% HTTP_ERROR_LIGHTTPD_DATE %]): )?\(?(?<http_error_module>[\w-]+\.c\.\d+)\) '
@@ -135,6 +146,16 @@ vars_templated:
   # The account may be empty or hold spaces and quotes.
   HTTP_ERROR_USER: '.*?(?:\buser `(?<http_error_user>[^'']*)'' in realm `|\buser "(?<http_error_user>.*?)"(?: was not found in "|: password mismatch)|PAM: user ''(?<http_error_user>.*?)'' - not authenticated|Authorization of user (?<http_error_user>.*?) to access |\buser (?<http_error_user>.*?): (?:authentication failure|authorization failure|password mismatch)|\buser (?<http_error_user>\S*) not found|auth failed for\s+(?<http_error_user>.*?) :|username: (?<http_error_user>.*?)\z).*'
 vars_tests:
+  HTTP_ERROR_NGINX_WHOLE:
+    test_template: '^[% TEST_VAR %](?<TEST>.*)$'
+    positive:
+      - string: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+        result: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+      - string: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+        result: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+    negative:
+      - 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+      - 'éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
   HTTP_ERROR_APACHE_DATE:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:

@@ -15,10 +15,10 @@
 # Two shapes are handled:
 #   * the authentication-failure line, e.g.
 #       pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root
-#     The trailing "logname= uid= euid= tty= ruser= rhost= user=" blob is
-#     captured whole as pam_kv and then split into pam_logname / pam_uid /
-#     pam_euid / pam_tty / pam_ruser / pam_rhost / pam_user by the file-level
-#     decompose (kv, field_split ' ').
+#     ruser, rhost, and user are captured by the pattern, being what a client
+#     can write to. The "logname= uid= euid= tty=" ahead of them is captured as
+#     pam_kv and then split into pam_logname / pam_uid / pam_euid / pam_tty by
+#     the file-level decompose (kv, field_split ' ').
 #   * the session open/close line, e.g.
 #       pam_unix(su:session): session opened for user root(uid=0) by neti(uid=1000)
 includes:
@@ -31,10 +31,17 @@ vars_templated:
   # one. pam_unix names user= only for an account that exists, so user= may not
   # hold " rhost=" and ruser may hold anything... the reading fail2ban settled
   # on (789571aa), which takes the real rhost= even with a forgery on both
-  # sides. Optional, so a tail of some other shape is left to the decompose.
-  PAM_RHOST_TAIL: '(?:(?=.*? ruser=(?<pam_ruser>\S*|.*?) rhost=(?<pam_rhost>\S*)(?:\s+user=(?<pam_user>\S*(?: +(?!rhost=)\S+)*))?\s*$))?'
-  # authentication-failure line -- module/service/type header, then the whole
-  # "logname= uid= ..." blob captured as pam_kv for the decompose step below.
+  # sides.
+  PAM_RHOST_TAIL: '(?=.*? ruser=(?<pam_ruser>\S*|.*?) rhost=(?<pam_rhost>\S*)(?:\s+user=(?<pam_user>\S*(?: +(?!rhost=)\S+)*))?\s*$)'
+  # The blob of an authentication failure. With the end of it read as above, only
+  # what comes before ruser= is left in pam_kv for the decompose. ruser can carry
+  # more than an rhost=, and a " user=root" in it would otherwise be split out as
+  # pam_user on a line that names no user. On a line cut off before the real
+  # rhost= all of the rest is ruser.
+  PAM_FAILURE_KV: '(?:[% PAM_RHOST_TAIL %](?<pam_kv>logname=(?:(?! ruser=).)*) ruser=.*|(?<pam_kv>logname=(?:(?! ruser=).)*)(?: ruser=(?<pam_ruser>.*))?)'
+  # authentication-failure line -- module/service/type header, then the
+  # "logname= uid= ..." blob, whose leading part is captured as pam_kv for the
+  # decompose step below.
   # NOTE: pam_module uses USERNAME rather than WORD because base WORD is
   # '\b\w+\b' and the leading \b cannot match immediately after the "pam_"
   # literal ("_u" is not a word boundary), so [% WORD %] would never match here.
@@ -42,7 +49,7 @@ vars_templated:
   # Linux-PAM before 0.99 wrote the module without the service and type, as
   # "(pam_unix) authentication failure; ..." or "pam_unix: authentication
   # failure; ...", and both are still in old logs and on embedded systems.
-  PAM_AUTH_FAILURE: '(?:pam_(?<pam_module>[% USERNAME %])\((?<pam_service>[% NOTSPACE %]):(?<pam_type>[% WORD %])\): |\(pam_(?<pam_module>[% USERNAME %])\) |pam_(?<pam_module>[% USERNAME %]): )authentication failure; [% PAM_RHOST_TAIL %](?<pam_kv>logname=[% GREEDYDATA %])'
+  PAM_AUTH_FAILURE: '(?:pam_(?<pam_module>[% USERNAME %])\((?<pam_service>[% NOTSPACE %]):(?<pam_type>[% WORD %])\): |\(pam_(?<pam_module>[% USERNAME %])\) |pam_(?<pam_module>[% USERNAME %]): )authentication failure; [% PAM_FAILURE_KV %]'
   # The same failure with no module named at all, as some current builds log
   # it under the calling program (vsftpd on Amazon Linux, for one):
   #   authentication failure; logname= uid=0 euid=0 tty= ruser= rhost=203.0.113.7 user=neti
@@ -52,7 +59,7 @@ vars_templated:
   # The gap before user= is one space or two depending on the version. ruser
   # and user= are read as PAM_RHOST_TAIL reads them, so an account with a space
   # in it does not cost the match.
-  PAM_AUTH_FAILURE_BARE: 'authentication failure; [% PAM_RHOST_TAIL %](?<pam_kv>logname=\S* uid=[% INT %] euid=[% INT %] tty=\S* ruser=(?:\S*|.*?) rhost=\S*(?:\s+user=\S*(?: +(?!rhost=)\S+)*)?\s*)'
+  PAM_AUTH_FAILURE_BARE: 'authentication failure; [% PAM_RHOST_TAIL %](?<pam_kv>logname=\S* uid=[% INT %] euid=[% INT %] tty=\S*) ruser=(?:\S*|.*?) rhost=\S*(?:\s+user=\S*(?: +(?!rhost=)\S+)*)?\s*'
   # session open/close line.
   PAM_SESSION: 'pam_(?<pam_module>[% USERNAME %])\((?<pam_service>[% NOTSPACE %]):(?<pam_type>[% WORD %])\): session (?<pam_session_action>opened|closed) for user (?<pam_user>[% USERNAME %])(?:\(uid=(?<pam_uid>[% INT %])\))?(?: by (?:(?<pam_by_user>[% USERNAME %]))?\(uid=(?<pam_by_uid>[% INT %])\))?'
   # -------------------------------------------------------------------------
@@ -107,6 +114,17 @@ vars_templated:
   # form would claim any program's "Authentication error" line.
   PAM_AUTH_ERROR: 'Authentication error; user=(?<pam_user>[% USERNAME %])'
 vars_tests:
+  PAM_FAILURE_KV:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root'
+        result: 'logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root'
+      - string: 'logname= uid=0 euid=0 tty=ssh ruser=cut sho'
+        result: 'logname= uid=0 euid=0 tty=ssh ruser=cut sho'
+      - string: 'logname= uid=0'
+        result: 'logname= uid=0'
+    negative:
+      - 'uid=0 euid=0'
   # TEST is the rhost the lookahead captured, found again on the line, so a
   # forged rhost= taken in place of the real one shows up as the wrong result
   PAM_RHOST_TAIL:
@@ -251,9 +269,9 @@ convert:
   pam_euid: int
   pam_by_uid: int
   pam_failures: int
-# Split the "logname= uid= euid= tty= ruser= rhost= user=" blob (captured as
-# pam_kv) into per-key fields, namespaced with pam_ . Empty values (e.g.
-# logname= / rhost=) yield empty-string fields.
+# Split the "logname= uid= euid= tty=" blob (captured as pam_kv) into per-key
+# fields, namespaced with pam_ . Empty values (e.g. logname=) yield empty-string
+# fields.
 decompose:
   - field: pam_kv
     type: kv
@@ -261,24 +279,18 @@ decompose:
     prefix: 'pam_'
     remove: true
     tests:
-      - input: 'logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root'
+      - input: 'logname= uid=0 euid=0 tty=ssh'
         result:
           pam_logname: ''
           pam_uid: '0'
           pam_euid: '0'
           pam_tty: 'ssh'
-          pam_ruser: ''
-          pam_rhost: '203.0.113.7'
-          pam_user: 'root'
-      - input: 'logname=neti uid=1000 euid=0 tty=pts/0 ruser=neti rhost= user=root'
+      - input: 'logname=neti uid=1000 euid=0 tty=pts/0'
         result:
           pam_logname: 'neti'
           pam_uid: '1000'
           pam_euid: '0'
           pam_tty: 'pts/0'
-          pam_ruser: 'neti'
-          pam_rhost: ''
-          pam_user: 'root'
 rules:
   - name: pam
     field: MESSAGE
@@ -321,14 +333,14 @@ rules:
             pam_module: 'unix'
             pam_service: 'sshd'
             pam_type: 'auth'
-            pam_kv: 'logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root'
+            pam_kv: 'logname= uid=0 euid=0 tty=ssh'
         # Linux-PAM before 0.99: module only
         - string: '(pam_unix) authentication failure; logname= uid=0 euid=0 tty= ruser= rhost=203.0.113.7'
           result:
             pam_ruser: ''
             pam_rhost: '203.0.113.7'
             pam_module: 'unix'
-            pam_kv: 'logname= uid=0 euid=0 tty= ruser= rhost=203.0.113.7'
+            pam_kv: 'logname= uid=0 euid=0 tty='
         # no module named; the two spaces before user= leave an empty token
         # the kv split skips
         - string: 'authentication failure; logname= uid=0 euid=0 tty=dovecot ruser=neti rhost=203.0.113.7  user=neti'
@@ -347,7 +359,7 @@ rules:
             pam_ruser: 'neti'
             pam_rhost: '203.0.113.7'
             pam_user: 'neti'
-            pam_kv: 'logname= uid=0 euid=0 tty=dovecot ruser=neti rhost=203.0.113.7  user=neti'
+            pam_kv: 'logname= uid=0 euid=0 tty=dovecot'
         - string: 'pam_unix(su:auth): authentication failure; logname=neti uid=1000 euid=0 tty=pts/0 ruser=neti rhost= user=root'
           result:
             pam_ruser: 'neti'
@@ -356,7 +368,7 @@ rules:
             pam_module: 'unix'
             pam_service: 'su'
             pam_type: 'auth'
-            pam_kv: 'logname=neti uid=1000 euid=0 tty=pts/0 ruser=neti rhost= user=root'
+            pam_kv: 'logname=neti uid=1000 euid=0 tty=pts/0'
         # a forged rhost= in ruser, ahead of the real one (fail2ban 789571aa)
         - string: 'pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=ftp ruser=test rhost=192.0.2.100 rhost=203.0.113.7'
           enriched:
@@ -375,13 +387,13 @@ rules:
             pam_type: 'auth'
             pam_ruser: 'test rhost=192.0.2.100'
             pam_rhost: '203.0.113.7'
-            pam_kv: 'logname= uid=0 euid=0 tty=ftp ruser=test rhost=192.0.2.100 rhost=203.0.113.7'
+            pam_kv: 'logname= uid=0 euid=0 tty=ftp'
         # a typed account with a space in it, which the bare form used to drop
         - string: 'authentication failure; logname= uid=0 euid=0 tty= ruser=a b rhost=203.0.113.7'
           result:
             pam_ruser: 'a b'
             pam_rhost: '203.0.113.7'
-            pam_kv: 'logname= uid=0 euid=0 tty= ruser=a b rhost=203.0.113.7'
+            pam_kv: 'logname= uid=0 euid=0 tty='
         # session lines
         - string: 'pam_unix(su:session): session opened for user root(uid=0) by neti(uid=1000)'
           numeric:
@@ -475,6 +487,44 @@ rules:
         - string: 'Authentication error; user=neti'
           result:
             pam_user: 'neti'
+        # a user= in ruser, on a line that names no user
+        - string: 'pam_unix(vsftpd:auth): authentication failure; logname= uid=0 euid=0 tty=ftp ruser=x user=root rhost=203.0.113.7'
+          enriched:
+            pam_euid: '0'
+            pam_logname: ''
+            pam_module: 'unix'
+            pam_rhost: '203.0.113.7'
+            pam_ruser: 'x user=root'
+            pam_service: 'vsftpd'
+            pam_tty: 'ftp'
+            pam_type: 'auth'
+            pam_uid: '0'
+          numeric:
+            - pam_euid
+            - pam_uid
+          result:
+            pam_kv: 'logname= uid=0 euid=0 tty=ftp'
+            pam_module: 'unix'
+            pam_rhost: '203.0.113.7'
+            pam_ruser: 'x user=root'
+            pam_service: 'vsftpd'
+            pam_type: 'auth'
+        # the same with no module named, planting that too
+        - string: 'authentication failure; logname= uid=0 euid=0 tty= ruser=x module=evil service=evil user=root rhost=203.0.113.7'
+          enriched:
+            pam_euid: '0'
+            pam_logname: ''
+            pam_rhost: '203.0.113.7'
+            pam_ruser: 'x module=evil service=evil user=root'
+            pam_tty: ''
+            pam_uid: '0'
+          numeric:
+            - pam_euid
+            - pam_uid
+          result:
+            pam_kv: 'logname= uid=0 euid=0 tty='
+            pam_rhost: '203.0.113.7'
+            pam_ruser: 'x module=evil service=evil user=root'
       negative:
         - 'this is not a pam line at all'
         # sshd's wording of a PAM failure belongs to sshd.yaml

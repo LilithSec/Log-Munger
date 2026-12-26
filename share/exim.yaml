@@ -48,11 +48,13 @@ vars_templated:
   # newer versions log the port at all. Only the bracketed address is always
   # there, so it is the only required part.
   #
-  # The HELO is matched as "anything but a closing paren" rather than with the
-  # base GREEDYDATA_NO_BRACKET, which excludes angle brackets instead and so
-  # would run past the ")" it is supposed to stop at. A HELO is
-  # attacker-controlled text and arrives with anything in it.
-  EXIM_HOST_INFO: '(?:(?<exim_h_host>[% HOSTNAME %]) )?(?:\((?<exim_helo>[^)]*)\) )?\[(?<exim_src_ip>[% IP %])\](?::(?<exim_src_port>[% INT %]))?'
+  # A HELO is attacker-controlled text and arrives with anything in it, a
+  # ") [<address>]" of its own included. Most of these lines carry more of the
+  # client's text after the address, so with a second ") [<address>]" on the line
+  # neither the first nor the last can be trusted, and it is left to
+  # EXIM_UNTRUSTED. With no HELO logged the address comes ahead of anything the
+  # client wrote and is taken as it is.
+  EXIM_HOST_INFO: '(?:(?<exim_h_host>[% HOSTNAME %]) )?(?:\((?<exim_helo>(?:(?!\) \[[% IP %]\]).)*)\) \[(?<exim_src_ip>[% IP %])\](?!.*\) \[[% IP %]\])|\[(?<exim_src_ip>[% IP %])\])(?::(?<exim_src_port>[% INT %]))?'
   # Arrival: "<msgid> <= sender@example.com H=mail.example.com [203.0.113.7]
   #  P=esmtp S=1234 id=<abc@x>". Sender may be "<>" for bounces (captured as
   #  the literal token). The H= host clause and later key=value fields are all
@@ -152,7 +154,11 @@ vars_templated:
   #
   # A client that talks before it is spoken to. A web request or a spam tool
   # that does not wait for the banner, which a real MTA never does.
-  EXIM_SMTP_SYNC_ERROR: '[% EXIM_PID %]SMTP protocol synchronization error \((?<exim_sync_error>[^)]*)\): rejected (?:connection from|"(?<exim_smtp_command>[^"]*)") H=[% EXIM_HOST_INFO %][% EXIM_CONN_INFO %](?: (?:next )?input="(?<exim_smtp_input>.*)")?'
+  #
+  # Both the rejected command and the input are the client's and sit either side
+  # of the host, so when a command is named there may be only one `" H=`. With
+  # more, the line is left to EXIM_UNTRUSTED.
+  EXIM_SMTP_SYNC_ERROR: '[% EXIM_PID %]SMTP protocol synchronization error \((?<exim_sync_error>[^)]*)\): rejected (?:connection from|(?!.*" H=.*" H=)"(?<exim_smtp_command>.*?)") H=[% EXIM_HOST_INFO %][% EXIM_CONN_INFO %](?: (?:next )?input="(?<exim_smtp_input>.*)")?'
   # "H=mail.example.com [203.0.113.7] sender verify fail for <a@example.com>: Unrouteable address"
   #
   # The callout or routing check on an address the client gave failed or was
@@ -180,7 +186,17 @@ vars_templated:
   # and is only logged when that threshold applies. A client with no reverse
   # name is logged as host=NULL.
   EXIM_SA_ACTION: '[% EXIM_PID %](?<exim_msgid>[% EXIM_MSGID %]) SA: Action: (?<exim_sa_action>[^:]+): score=(?<exim_sa_score>-?[0-9.]+) required=(?<exim_sa_required>-?[0-9.]+)(?: trigger=(?<exim_sa_trigger>-?[0-9.]+))? \(scanned in (?<exim_sa_scan_time>[% NOTSPACE %]) secs \| Message-Id: (?<exim_sa_message_id>[^)]*)\)\. From <(?<exim_sender>[^>]*)> \(host=(?<exim_h_host>[% NOTSPACE %]) \[(?<exim_src_ip>[% IP %])\]\) for (?<exim_recipient>[% GREEDYDATA %])'
+  # A line refused by the patterns above for holding more than one candidate for
+  # the client's address. The text is kept and no address is taken from it.
+  EXIM_UNTRUSTED: '[% EXIM_PID %](?<exim_message>.*\) \[[% IP %]\].*\) \[[% IP %]\].*|SMTP protocol synchronization error .*" H=.*" H=.*)'
 vars_tests:
+  EXIM_UNTRUSTED:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'login authenticator failed for (a) [192.0.2.99]: x) [203.0.113.7]: 535 no'
+        result: 'login authenticator failed for (a) [192.0.2.99]: x) [203.0.113.7]: 535 no'
+    negative:
+      - 'login authenticator failed for (a) [203.0.113.7]: 535 no'
   EXIM_ARRIVAL:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -467,6 +483,8 @@ rules:
       - EXIM_SMTP_SYNC_ERROR
       - EXIM_NO_HOST_NAME
       - EXIM_NO_IP_FOR_HOST
+      # last: the fallback for all of the above
+      - EXIM_UNTRUSTED
     tests:
       positive:
         - string: '1rABCD-0001Ab-2x <= sender@example.com H=mail.example.com [203.0.113.7] P=esmtp S=1234 id=<abc@x>'
@@ -737,6 +755,42 @@ rules:
             exim_h_host: 'NULL'
             exim_src_ip: '203.0.113.7'
             exim_recipient: 'b@example.org'
+        # an address planted in the HELO... no address is taken
+        - string: 'login authenticator failed for (a) [192.0.2.99]: x) [203.0.113.7]: 535 Incorrect authentication data (set_id=admin)'
+          enriched:
+            exim_message: 'login authenticator failed for (a) [192.0.2.99]: x) [203.0.113.7]: 535 Incorrect authentication data (set_id=admin)'
+          program: 'exim'
+          result:
+            exim_message: 'login authenticator failed for (a) [192.0.2.99]: x) [203.0.113.7]: 535 Incorrect authentication data (set_id=admin)'
+        # an address planted after the real one
+        - string: 'login authenticator failed for (h) [203.0.113.7]: 535 Incorrect authentication data (set_id=x) [192.0.2.99]: y)'
+          enriched:
+            exim_message: 'login authenticator failed for (h) [203.0.113.7]: 535 Incorrect authentication data (set_id=x) [192.0.2.99]: y)'
+          program: 'exim'
+          result:
+            exim_message: 'login authenticator failed for (h) [203.0.113.7]: 535 Incorrect authentication data (set_id=x) [192.0.2.99]: y)'
+        # a ")" in the HELO alone does not hide the attempt
+        - string: 'login authenticator failed for (a)b) [203.0.113.7]: 535 Incorrect authentication data (set_id=admin)'
+          enriched:
+            exim_auth_error: '535 Incorrect authentication data'
+            exim_auth_user: 'admin'
+            exim_authenticator: 'login'
+            exim_helo: 'a)b'
+            exim_src_ip: '203.0.113.7'
+          program: 'exim'
+          result:
+            exim_auth_error: '535 Incorrect authentication data'
+            exim_auth_user: 'admin'
+            exim_authenticator: 'login'
+            exim_helo: 'a)b'
+            exim_src_ip: '203.0.113.7'
+        # a host planted in the rejected command
+        - string: 'SMTP protocol synchronization error (next input sent too soon: pipelining was not advertised): rejected "X" H=[192.0.2.99] next input="" H=(helo) [203.0.113.7] next input="QUIT\r\n"'
+          enriched:
+            exim_message: 'SMTP protocol synchronization error (next input sent too soon: pipelining was not advertised): rejected "X" H=[192.0.2.99] next input="" H=(helo) [203.0.113.7] next input="QUIT\r\n"'
+          program: 'exim'
+          result:
+            exim_message: 'SMTP protocol synchronization error (next input sent too soon: pipelining was not advertised): rejected "X" H=[192.0.2.99] next input="" H=(helo) [203.0.113.7] next input="QUIT\r\n"'
       negative:
         - 'this is not an exim line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

@@ -3,10 +3,15 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
 
 BEGIN {
 	use_ok('Log::Munger') || print "Bail out!\n";
 }
+
+# test the working tree's rule files rather than whatever copy happens to be
+# installed; without this a stale installed share dir shadows the tree
+$ENV{'LOG_MUNGER_RULES_DIR'} = $FindBin::Bin . '/../share' if ( -d $FindBin::Bin . '/../share' );
 
 #
 # The two web-server rule files, from the outside.
@@ -112,6 +117,22 @@ is_deeply(
 	},
 	'nginx error line enriches with structured tail'
 );
+
+# nginx cuts a line off at 2048 bytes, so a client can pad one until its own
+# ", client: " is there and nginx's is not. A line that long gives no address
+foreach my $padding ( 100, 1000 ) {
+	my $padded = $error->process_item( 'item' => '2026/07/15 10:00:03 [error] 999#0: *4 user "a'
+			. ( 'a' x $padding )
+			. '" was not found, client: 203.0.113.7, server: example.com' );
+	is( $padded->{'http_error_client_ip'}, '203.0.113.7', "nginx: a line padded by $padding still gives its address" );
+}
+foreach my $padding ( 'a' x 1960, "\x{e9}" x 980 ) {
+	my $cut = $error->process_item(
+		'item' => '2026/07/15 10:00:03 [error] 999#0: *4 user "' . $padding . ', client: 192.0.2.99, server: x' );
+	ok( defined($cut) && !exists( $cut->{'http_error_client_ip'} ),
+		'nginx: a line long enough to have been cut off gives no address' );
+	like( $cut->{'http_error_message'}, qr/, client: 192\.0\.2\.99, server: x\z/, '...and keeps its text' );
+}
 
 #
 # the two must not reach into each other. Both are gateless, so with only one

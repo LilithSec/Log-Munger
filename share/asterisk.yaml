@@ -68,9 +68,13 @@ vars_templated:
   #
   # Versions before 14 leave out the method ("Request from '...' failed for").
   # The From is client text and can hold quotes of its own (a scanner sends
-  # <sip:'or''='@192.0.2.1>), so it runs lazily to the "' failed for '" that
-  # ends it rather than to the first quote.
-  ASTERISK_REQUEST_FAILED: '[% ASTERISK_PREFIX %]Request (?:''(?<asterisk_sip_method>[^'']*)'' )?from ''(?<asterisk_sip_from>.*?)'' failed for ''(?<asterisk_src_ip>[% IP %]):(?<asterisk_src_port>[% INT %])''(?: \(callid: (?<asterisk_sip_call_id>[^)]*)\))?(?: - (?<asterisk_reason>[% GREEDYDATA %]))?'
+  # <sip:'or''='@192.0.2.1>), so it runs to the "' failed for '" that ends it
+  # rather than to the first quote.
+  #
+  # The From may hold a "' failed for '" too, and so may the Call-ID on the far
+  # side of the address, so neither the first nor the last can be trusted. A line
+  # with more than one is left to the catch-all, which takes no address.
+  ASTERISK_REQUEST_FAILED: '[% ASTERISK_PREFIX %](?!.*'' failed for ''.*'' failed for '')Request (?:''(?<asterisk_sip_method>[^'']*)'' )?from ''(?<asterisk_sip_from>.*?)'' failed for ''(?<asterisk_src_ip>[% IP %]):(?<asterisk_src_port>[% INT %])''(?: \(callid: (?<asterisk_sip_call_id>[^)]*)\))?(?: - (?<asterisk_reason>[% GREEDYDATA %]))?'
   # chan_sip's failed REGISTER:
   #   Registration from '<sip:1002@example.com>' failed for '203.0.113.7:5060' - Wrong password
   #   Registration from '"100" <sip:100@192.0.2.1>' failed for '203.0.113.7' - No matching peer found
@@ -78,7 +82,10 @@ vars_templated:
   # chan_sip is gone from Asterisk 21 but runs on a great many older PBXes, and
   # this line is the SIP brute force on them. The port is only logged by
   # later versions.
-  ASTERISK_SIP_REGISTRATION_FAILED: '[% ASTERISK_PREFIX %]Registration from ''(?<asterisk_sip_from>.*?)'' failed for ''(?<asterisk_src_ip>[% IP %])(?::(?<asterisk_src_port>[% INT %]))?'' - (?<asterisk_reason>[% GREEDYDATA %])'
+  #
+  # Nothing after the address is the client's here, so the From is greedy and the
+  # last "' failed for '" is the one Asterisk wrote.
+  ASTERISK_SIP_REGISTRATION_FAILED: '[% ASTERISK_PREFIX %]Registration from ''(?<asterisk_sip_from>.*)'' failed for ''(?<asterisk_src_ip>[% IP %])(?::(?<asterisk_src_port>[% INT %]))?'' - (?<asterisk_reason>(?:(?!'' failed for '').)*)'
   # An inbound call to an extension the context does not have, which is how
   # toll-fraud scanners probe for a route out:
   #   Call from '' (203.0.113.7:10836) to extension '0972598285108' rejected because extension not found in context 'default'.
@@ -535,6 +542,43 @@ rules:
             asterisk_channel_id: '00000b43'
             asterisk_dialplan_location: 's:6 in @ from-sip-external'
             asterisk_src_ip: '203.0.113.7'
+        # an address planted in the From, with the Call-ID after the real one
+        - string: 'NOTICE[1] res_pjsip/pjsip_distributor.c: Request ''REGISTER'' from ''<sip:x'' failed for ''192.0.2.99:5060'' - y@192.0.2.1>'' failed for ''203.0.113.7:5062'' (callid: abc) - No matching endpoint found'
+          enriched:
+            asterisk_level: 'NOTICE'
+            asterisk_message: 'Request ''REGISTER'' from ''<sip:x'' failed for ''192.0.2.99:5060'' - y@192.0.2.1>'' failed for ''203.0.113.7:5062'' (callid: abc) - No matching endpoint found'
+            asterisk_source_file: 'res_pjsip/pjsip_distributor.c'
+            asterisk_thread_id: '1'
+          numeric:
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_level: 'NOTICE'
+            asterisk_message: 'Request ''REGISTER'' from ''<sip:x'' failed for ''192.0.2.99:5060'' - y@192.0.2.1>'' failed for ''203.0.113.7:5062'' (callid: abc) - No matching endpoint found'
+            asterisk_source_file: 'res_pjsip/pjsip_distributor.c'
+            asterisk_thread_id: '1'
+        # the same on a REGISTER, where the last one is Asterisk's
+        - string: 'NOTICE[1] chan_sip.c: Registration from ''"x'' failed for ''192.0.2.99:5060'' - y" <sip:1@192.0.2.1>'' failed for ''203.0.113.7:5062'' - Wrong password'
+          enriched:
+            asterisk_level: 'NOTICE'
+            asterisk_reason: 'Wrong password'
+            asterisk_sip_from: '"x'' failed for ''192.0.2.99:5060'' - y" <sip:1@192.0.2.1>'
+            asterisk_source_file: 'chan_sip.c'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_src_port: '5062'
+            asterisk_thread_id: '1'
+          numeric:
+            - asterisk_src_port
+            - asterisk_thread_id
+          program: 'asterisk'
+          result:
+            asterisk_level: 'NOTICE'
+            asterisk_reason: 'Wrong password'
+            asterisk_sip_from: '"x'' failed for ''192.0.2.99:5060'' - y" <sip:1@192.0.2.1>'
+            asterisk_source_file: 'chan_sip.c'
+            asterisk_src_ip: '203.0.113.7'
+            asterisk_src_port: '5062'
+            asterisk_thread_id: '1'
       negative:
         - 'this is not an asterisk line at all'
         - 'WARNING: no thread id, so not an asterisk log line'

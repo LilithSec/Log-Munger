@@ -110,6 +110,11 @@ vars_templated:
   #   imap-login: Login failed: Authentication failed: Password mismatch, user=<neti>, method=PLAIN, rip=203.0.113.7, lip=192.0.2.1, TLS, session=<XyZ>
   # reason is everything up to the ", user=<" that starts the kv blob.
   DOVECOT_LOGIN_FAILED: '(?<dovecot_service>[% WORD %])-login: (?:[% DOVECOT_LEVEL %]: )?(?<dovecot_event>[% WORD %]) failed: (?<dovecot_reason>.*?), [% DOVECOT_KV_ADDRS %](?<dovecot_kv>user=<[% GREEDYDATA %])'
+  # What ends the parentheses holding an account on an auth line: the remote IP,
+  # then optionally the session id or mechanism. An item that is itself an
+  # address is not a mechanism, so in "x,8.8.8.8,203.0.113.7)" this is only the
+  # last of them.
+  DOVECOT_AUTH_PEER_END: ',[% IP %](?:,(?![% IP %]\))[^),]*)?\)'
   # auth backend (passdb) failure, with the user and remote IP in the backend's
   # parentheses:
   #   auth: passwd-file(neti,203.0.113.7): unknown user
@@ -123,19 +128,26 @@ vars_templated:
   # worker's pid, a level, and the 2.3 worker-connection chain whose
   # auth-worker<N> is the request id. A third item in the parentheses is the
   # session id when it is in <...>, and is otherwise kept as dovecot_auth_mech.
-  # The account is greedy: it may hold a comma, so "x,8.8.8.8" would otherwise
-  # plant an address ahead of the real one, and the last address is the
-  # one dovecot wrote.
+  # The account may hold a comma, so "x,8.8.8.8" plants an address ahead of the
+  # real one. It is greedy within the parentheses, so the last address in them
+  # is the one dovecot wrote. It may hold a ")" as well, and the reason may
+  # quote the password, so an account or password of "x,8.8.8.8): " makes what
+  # looks like a second set of parentheses on either side of the real one. A line
+  # with two is left to DOVECOT_AUTH_UNTRUSTED.
   # The 1.x auth instance name, as in "auth-worker(default):", is accepted and
   # dropped.
-  DOVECOT_AUTH_FAIL: '(?<dovecot_service>auth(?:-worker)?)(?:\((?:(?<dovecot_pid>[% INT %])|[^)]*)\))?: (?:[% DOVECOT_LEVEL %]: )?(?:conn (?<dovecot_auth_conn>\S+) \([^)]*\): auth-worker<(?<dovecot_auth_request>[% INT %])>: )?(?<dovecot_auth_db>[\w-]+)\((?<dovecot_user>[^)]*),(?<dovecot_rip>[% IP %])(?:,(?:<(?<dovecot_session>[^>]*)>|(?<dovecot_auth_mech>[^)]+))?)?\): (?<dovecot_auth_reason>[% GREEDYDATA %])'
+  DOVECOT_AUTH_FAIL: '(?<dovecot_service>auth(?:-worker)?)(?:\((?:(?<dovecot_pid>[% INT %])|[^)]*)\))?: (?:[% DOVECOT_LEVEL %]: )?(?:conn (?<dovecot_auth_conn>\S+) \([^)]*\): auth-worker<(?<dovecot_auth_request>[% INT %])>: )?(?<dovecot_auth_db>[\w-]+)\((?<dovecot_user>(?:(?![% DOVECOT_AUTH_PEER_END %]).)*),(?<dovecot_rip>[% IP %])(?:,(?:<(?<dovecot_session>[^>),]*)>|(?<dovecot_auth_mech>[^),]+))?)?\): (?!.*[% DOVECOT_AUTH_PEER_END %])(?<dovecot_auth_reason>[% GREEDYDATA %])'
   # The newer auth-process prefix, with the user and remote IP on the process
   # rather than on the backend:
   #   auth-worker(neti,203.0.113.7)<566595><a1b2c3>: request [3]: pam: pam_authenticate() failed: Authentication failure (Password mismatch?)
   #   auth(neti@example.com,203.0.113.7,sasl:login)<a1b2c3>: Info: sql: Password mismatch
   #
-  # A numeric first <...> is the process id and anything else is the session.
-  DOVECOT_AUTH_REQUEST: '(?<dovecot_service>auth(?:-worker)?)\((?<dovecot_user>[^)]*),(?<dovecot_rip>[% IP %])(?:,(?<dovecot_auth_mech>[^)]+))?\)(?:<(?<dovecot_pid>[% INT %])>)?(?:<(?<dovecot_session>[^>]*)>)?: (?:[% DOVECOT_LEVEL %]: )?(?:request \[(?<dovecot_auth_request>[% INT %])\]: )?(?<dovecot_auth_db>[\w-]+): (?<dovecot_auth_reason>[% GREEDYDATA %])'
+  # A numeric first <...> is the process id and anything else is the session. The
+  # account is held to what DOVECOT_AUTH_FAIL holds it to.
+  DOVECOT_AUTH_REQUEST: '(?<dovecot_service>auth(?:-worker)?)\((?<dovecot_user>(?:(?![% DOVECOT_AUTH_PEER_END %]).)*),(?<dovecot_rip>[% IP %])(?:,(?<dovecot_auth_mech>[^),]+))?\)(?!.*[% DOVECOT_AUTH_PEER_END %])(?:<(?<dovecot_pid>[% INT %])>)?(?:<(?<dovecot_session>[^>]*)>)?: (?:[% DOVECOT_LEVEL %]: )?(?:request \[(?<dovecot_auth_request>[% INT %])\]: )?(?<dovecot_auth_db>[\w-]+): (?<dovecot_auth_reason>[% GREEDYDATA %])'
+  # Either of the above when there is no telling which address is the peer's. The
+  # text is kept and no address is taken from it.
+  DOVECOT_AUTH_UNTRUSTED: '(?<dovecot_service>auth(?:-worker)?)(?:: |(?=\())(?<dovecot_message>.*[% DOVECOT_AUTH_PEER_END %].*[% DOVECOT_AUTH_PEER_END %].*)'
   # A generic informational auth line, e.g.
   #   auth: Info: passwd(neti): unknown user
   DOVECOT_AUTH_INFO: 'auth: Info: (?<dovecot_auth_info>[% GREEDYDATA %])'
@@ -172,6 +184,24 @@ vars_templated:
   # auth-worker, config-dump, indexer-worker, dict-async -- and WORD is \w only.
   DOVECOT_SERVICE_LEVEL: '(?<dovecot_service>[% DOVECOT_SERVICE_NAME %]): [% DOVECOT_LEVEL %]: (?<dovecot_message>[% GREEDYDATA %])'
 vars_tests:
+  DOVECOT_AUTH_PEER_END:
+    test_template: '(?<TEST>[% TEST_VAR %])'
+    positive:
+      - string: 'pam(neti,203.0.113.7): x'
+        result: ',203.0.113.7)'
+      - string: 'sql(neti,203.0.113.7,<abc>): x'
+        result: ',203.0.113.7,<abc>)'
+      - string: 'pam(x,192.0.2.99,203.0.113.7): x'
+        result: ',203.0.113.7)'
+    negative:
+      - 'pam(neti): x'
+  DOVECOT_AUTH_UNTRUSTED:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'auth: pam(x,192.0.2.99): y,203.0.113.7): unknown user'
+        result: 'auth: pam(x,192.0.2.99): y,203.0.113.7): unknown user'
+    negative:
+      - 'auth: pam(x,203.0.113.7): unknown user'
   DOVECOT_LOGIN:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -470,6 +500,8 @@ rules:
       - DOVECOT_LOGIN_LEVEL
       - DOVECOT_AUTH_FAIL
       - DOVECOT_AUTH_REQUEST
+      # after the two it is the fallback for
+      - DOVECOT_AUTH_UNTRUSTED
       - DOVECOT_AUTH_INFO
       - DOVECOT_SIEVE_STORED
       - DOVECOT_SIEVE_ACTION
@@ -841,6 +873,50 @@ rules:
             dovecot_reason: 'Logged out'
             dovecot_in: '1'
             dovecot_out: '2'
+        # an address and a ")" planted in the account... no address is taken
+        - string: 'auth-worker(304): pam(x,192.0.2.99): y,203.0.113.7): unknown user'
+          enriched:
+            dovecot_message: '(304): pam(x,192.0.2.99): y,203.0.113.7): unknown user'
+            dovecot_service: 'auth-worker'
+          program: 'dovecot'
+          result:
+            dovecot_message: '(304): pam(x,192.0.2.99): y,203.0.113.7): unknown user'
+            dovecot_service: 'auth-worker'
+        # the same in a logged password
+        - string: 'auth: sql(x,203.0.113.7): Password mismatch (given password: a,192.0.2.99): b)'
+          enriched:
+            dovecot_message: 'sql(x,203.0.113.7): Password mismatch (given password: a,192.0.2.99): b)'
+            dovecot_service: 'auth'
+          program: 'dovecot'
+          result:
+            dovecot_message: 'sql(x,203.0.113.7): Password mismatch (given password: a,192.0.2.99): b)'
+            dovecot_service: 'auth'
+        # a ")" alone does not hide the attempt
+        - string: 'auth: pam(x)y,203.0.113.7,<abc>): unknown user'
+          enriched:
+            dovecot_auth_db: 'pam'
+            dovecot_auth_reason: 'unknown user'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'auth'
+            dovecot_session: 'abc'
+            dovecot_user: 'x)y'
+          program: 'dovecot'
+          result:
+            dovecot_auth_db: 'pam'
+            dovecot_auth_reason: 'unknown user'
+            dovecot_rip: '203.0.113.7'
+            dovecot_service: 'auth'
+            dovecot_session: 'abc'
+            dovecot_user: 'x)y'
+        # the same with the account on the process
+        - string: 'auth-worker(x,192.0.2.99): a: y,203.0.113.7)<566595><a1b2c3>: request [3]: pam: pam_authenticate() failed'
+          enriched:
+            dovecot_message: '(x,192.0.2.99): a: y,203.0.113.7)<566595><a1b2c3>: request [3]: pam: pam_authenticate() failed'
+            dovecot_service: 'auth-worker'
+          program: 'dovecot'
+          result:
+            dovecot_message: '(x,192.0.2.99): a: y,203.0.113.7)<566595><a1b2c3>: request [3]: pam: pam_authenticate() failed'
+            dovecot_service: 'auth-worker'
       negative:
         - 'this is not a dovecot login line at all'
         - 'Jul 15 10:00:00 host sshd[123]: Accepted publickey for neti'

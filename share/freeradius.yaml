@@ -32,10 +32,13 @@ vars_templated:
   # The bracketed field is user/credential, and the credential half is either
   # the password as sent or a note about how it was checked, depending on how
   # much FreeRADIUS was willing to say.
-  RADIUS_LOGIN: '[% RADIUS_REQUEST %]Login (?<radius_result>OK|incorrect)(?: \((?<radius_reason>.*)\))?: \[(?<radius_user>[^\]/]*)(?:/(?<radius_credential>[^\]]*))?\][% RADIUS_CLIENT %]'
+  #
+  # The reason is lazy so it ends at the first "): [". The user name after it is
+  # the client's, and one of "a): [root" would otherwise be read as root.
+  RADIUS_LOGIN: '[% RADIUS_REQUEST %]Login (?<radius_result>OK|incorrect)(?: \((?<radius_reason>.*?)\))?: \[(?<radius_user>[^\]/]*)(?:/(?<radius_credential>[^\]]*))?\][% RADIUS_CLIENT %]'
   # "Invalid user (mschap: External script says Logon failure): [admin/pw]
   #  (from client wifi port 0)"
-  RADIUS_INVALID_USER: '[% RADIUS_REQUEST %]Invalid user(?: \((?<radius_reason>.*)\))?: \[(?<radius_user>[^\]/]*)(?:/(?<radius_credential>[^\]]*))?\][% RADIUS_CLIENT %]'
+  RADIUS_INVALID_USER: '[% RADIUS_REQUEST %]Invalid user(?: \((?<radius_reason>.*?)\))?: \[(?<radius_user>[^\]/]*)(?:/(?<radius_credential>[^\]]*))?\][% RADIUS_CLIENT %]'
   # "Ignoring request to auth address 192.0.2.1 port 1812 bound to server
   #  default from unknown client 203.0.113.7 port 45678 proto udp"
   #
@@ -169,6 +172,42 @@ rules:
           program: 'radiusd'
           result:
             radius_message: 'Ready to process requests'
+        # a user name made to look like the end of the reason
+        - string: 'Login incorrect (mschap: bad): [a): [root/pw] (from client wifi port 0)'
+          enriched:
+            radius_client: 'wifi'
+            radius_credential: 'pw'
+            radius_nas_port: '0'
+            radius_reason: 'mschap: bad'
+            radius_result: 'incorrect'
+            radius_user: 'a): [root'
+          numeric:
+            - radius_nas_port
+          program: 'radiusd'
+          result:
+            radius_client: 'wifi'
+            radius_credential: 'pw'
+            radius_nas_port: '0'
+            radius_reason: 'mschap: bad'
+            radius_result: 'incorrect'
+            radius_user: 'a): [root'
+        # the same on an unknown user
+        - string: 'Invalid user (mschap: bad): [a): [root/pw] (from client wifi port 0)'
+          enriched:
+            radius_client: 'wifi'
+            radius_credential: 'pw'
+            radius_nas_port: '0'
+            radius_reason: 'mschap: bad'
+            radius_user: 'a): [root'
+          numeric:
+            - radius_nas_port
+          program: 'radiusd'
+          result:
+            radius_client: 'wifi'
+            radius_credential: 'pw'
+            radius_nas_port: '0'
+            radius_reason: 'mschap: bad'
+            radius_user: 'a): [root'
       negative:
         - ''
         - string: 'Login OK: [neti/<via Auth-Type = mschap>] (from client wifi port 0 cli aa-bb-cc-dd-ee-ff)'

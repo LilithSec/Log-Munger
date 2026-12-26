@@ -22,8 +22,9 @@
 # The kv split keeps the first value of a repeated key, and addresses are the
 # client's to write, so a from=<x, relay=[192.0.2.99], y@b> would hand it a
 # forged relay. Wherever a line can carry one, the patterns capture relay=
-# themselves first, and a capture is never overwritten by a decompose. See
-# SENDMAIL_TRANSACTION and SENDMAIL_REJECT for how each picks the real one.
+# themselves first, and a capture is never overwritten by a decompose. Where the
+# real one can not be told from a forgery it is captured empty, for the same
+# reason. See SENDMAIL_TRANSACTION and SENDMAIL_REJECT for how each decides.
 #
 # Note that a delivery takes at least two lines -- one from=, one to= per
 # recipient -- joined only by the queue id, which is why sendmail_qid is
@@ -49,7 +50,18 @@ vars_templated:
   # take a forged one instead. from= and msgid= are the client's to write and
   # either may carry ", relay=[<addr>]", but both come before relay=, and
   # relay= ends the line, so the last one is sendmail's.
-  SENDMAIL_TRANSACTION: '[% SENDMAIL_QID %](?:(?=from=.*, relay=(?<sendmail_relay>[% SENDMAIL_RELAY_VALUE %])$))?(?<sendmail_kv>(?:from|to|ctladdr)=[% GREEDYDATA %])'
+  #
+  # A to= line has the recipient ahead of the relay and stat=, which quotes the
+  # far server, after it. SENDMAIL_DELIVERY says when its relay can be left to
+  # the kv decompose. On any other line holding a ", relay=" it is captured
+  # empty, so that no address is taken.
+  SENDMAIL_TRANSACTION: '[% SENDMAIL_QID %](?:(?=from=.*, relay=(?<sendmail_relay>[^,]*)$)|(?=[% SENDMAIL_DELIVERY %])|(?=.*, relay=)(?<sendmail_relay>))?(?<sendmail_kv>(?:from|to|ctladdr)=[% GREEDYDATA %])'
+  # A to= line whose relay= has to be sendmail's: the only one on the line, after
+  # the only delay= and before stat=. sendmail always writes delay= after the
+  # recipient, so a relay= planted in the recipient is either ahead of it or
+  # brings a second delay= along. A local delivery has no relay=, which is why
+  # being the only one is not enough.
+  SENDMAIL_DELIVERY: '(?:to|ctladdr)=(?:(?!, (?:relay|delay|stat)=).)*, delay=(?:(?!, (?:relay|delay|stat)=).)*, relay=(?:(?!, (?:relay|delay)=).)*$'
   # "host.example.com [192.0.2.5]" as the relay= value. Fed to the second
   # decompose so the address can be looked up.
   #
@@ -115,6 +127,15 @@ vars_templated:
   # Lines with no queue id: startup, queue runs, configuration.
   SENDMAIL_MESSAGE: '(?<sendmail_message>.+)'
 vars_tests:
+  SENDMAIL_DELIVERY:
+    test_template: '^(?<TEST>[% TEST_VAR %])'
+    positive:
+      - string: 'to=<a@b>, delay=00:00:01, mailer=esmtp, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent'
+        result: 'to=<a@b>, delay=00:00:01, mailer=esmtp, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent'
+    negative:
+      - 'to=<x, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=local, stat=Sent'
+      - 'to=<x, delay=1, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=local, stat=Sent'
+      - 'to=<a@b>, delay=00:00:01, mailer=local, stat=Sent, relay=[192.0.2.99]'
   SENDMAIL_QID:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -435,6 +456,97 @@ rules:
           program: 'sm-mta'
           result:
             sendmail_message: 'starting daemon (8.17.1): SMTP+queueing@00:30:00'
+        # a delivery with a relay
+        - string: '1rABCD012347: to=<x@example.org>, delay=00:00:01, xdelay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent (ok)'
+          enriched:
+            sendmail_delay: '00:00:01'
+            sendmail_dsn: '2.0.0'
+            sendmail_mailer: 'esmtp'
+            sendmail_pri: '30000'
+            sendmail_qid: '1rABCD012347'
+            sendmail_relay: 'mx.example.com. [198.51.100.7]'
+            sendmail_relay_host: 'mx.example.com.'
+            sendmail_relay_ip: '198.51.100.7'
+            sendmail_stat: 'Sent (ok)'
+            sendmail_to: '<x@example.org>'
+            sendmail_xdelay: '00:00:01'
+          numeric:
+            - sendmail_pri
+          program: 'sendmail'
+          result:
+            sendmail_kv: 'to=<x@example.org>, delay=00:00:01, xdelay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent (ok)'
+            sendmail_qid: '1rABCD012347'
+        # a forged relay in to=
+        - string: '1rABCD012348: to=<x, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent'
+          enriched:
+            sendmail_delay: '00:00:01'
+            sendmail_dsn: '2.0.0'
+            sendmail_mailer: 'esmtp'
+            sendmail_pri: '30000'
+            sendmail_qid: '1rABCD012348'
+            sendmail_relay: ''
+            sendmail_stat: 'Sent'
+            sendmail_to: '<x'
+          numeric:
+            - sendmail_pri
+          program: 'sendmail'
+          result:
+            sendmail_kv: 'to=<x, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent'
+            sendmail_qid: '1rABCD012348'
+            sendmail_relay: ''
+        # the same on a local delivery, which has no relay of its own
+        - string: '1rABCD012349: to=<x, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=local, pri=30000, dsn=2.0.0, stat=Sent'
+          enriched:
+            sendmail_delay: '00:00:01'
+            sendmail_dsn: '2.0.0'
+            sendmail_mailer: 'local'
+            sendmail_pri: '30000'
+            sendmail_qid: '1rABCD012349'
+            sendmail_relay: ''
+            sendmail_stat: 'Sent'
+            sendmail_to: '<x'
+          numeric:
+            - sendmail_pri
+          program: 'sendmail'
+          result:
+            sendmail_kv: 'to=<x, relay=[192.0.2.99], y@b>, delay=00:00:01, mailer=local, pri=30000, dsn=2.0.0, stat=Sent'
+            sendmail_qid: '1rABCD012349'
+            sendmail_relay: ''
+        # a relay in what the far server answered
+        - string: '1rABCD012350: to=<x@b>, delay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent (ok, relay=[192.0.2.99])'
+          enriched:
+            sendmail_delay: '00:00:01'
+            sendmail_dsn: '2.0.0'
+            sendmail_mailer: 'esmtp'
+            sendmail_pri: '30000'
+            sendmail_qid: '1rABCD012350'
+            sendmail_relay: ''
+            sendmail_stat: 'Sent (ok'
+            sendmail_to: '<x@b>'
+          numeric:
+            - sendmail_pri
+          program: 'sendmail'
+          result:
+            sendmail_kv: 'to=<x@b>, delay=00:00:01, mailer=esmtp, pri=30000, relay=mx.example.com. [198.51.100.7], dsn=2.0.0, stat=Sent (ok, relay=[192.0.2.99])'
+            sendmail_qid: '1rABCD012350'
+            sendmail_relay: ''
+        # a relay that is not an address, behind a forged one
+        - string: '1rABCD012351: from=<x, relay=[192.0.2.99], y@b>, size=0, class=0, nrcpts=0, relay=neti@localhost'
+          enriched:
+            sendmail_class: '0'
+            sendmail_from: '<x'
+            sendmail_nrcpts: '0'
+            sendmail_qid: '1rABCD012351'
+            sendmail_relay: 'neti@localhost'
+            sendmail_size: '0'
+          numeric:
+            - sendmail_nrcpts
+            - sendmail_size
+          program: 'sendmail'
+          result:
+            sendmail_kv: 'from=<x, relay=[192.0.2.99], y@b>, size=0, class=0, nrcpts=0, relay=neti@localhost'
+            sendmail_qid: '1rABCD012351'
+            sendmail_relay: 'neti@localhost'
       negative:
         - ''
         - string: '1rABCD012345: from=<sender@example.com>, size=1234, class=0, nrcpts=1, proto=ESMTP, daemon=MTA, relay=mail.example.com [192.0.2.5]'

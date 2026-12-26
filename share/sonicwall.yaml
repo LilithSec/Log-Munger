@@ -13,7 +13,8 @@
 # failed administrator login records the attempted account in usr=, and that
 # name is whatever the client typed. Scanning for the first "src=" would find
 # one pasted into the account name, while honouring the quoting keeps
-# usr="admin src=8.8.8.8" a single value.
+# usr="admin src=8.8.8.8" a single value. That only holds while the account has
+# no quote of its own, so SONICWALL_LEDGER checks the quoting before trusting it.
 #
 # The rule is gateless and anchored, as in fortinet.yaml: these lines carry no
 # PROGRAM, so the ledger shape is the only test. Captures are namespaced sw_ .
@@ -35,9 +36,23 @@ vars_templated:
   # characters, so on a longer ledger the head fails to match and the rule
   # looks for id= where the timestamp is. See fortinet.yaml for the same case.
   SONICWALL_HEAD: '(?:[% SYSLOGTIMESTAMP %] +\S+ +)?'
+  # One key=value pair, quoted or not. An unquoted value holds no quote, so a
+  # ledger where a client's quote has broken the quoting does not parse as a run
+  # of these.
+  SONICWALL_PAIR: '[\w.-]+=(?:"[^"]*"|[^\s"]*)'
+  # That the addresses the kv decompose will find are SonicOS's own. Either:
+  #
+  #   * nothing in the text looks like a second src= or dst=, or like one of the
+  #     fields the later decomposes produce from them
+  #   * those that do are inside a quoted value: the ledger is well formed from
+  #     end to end, and has no such key twice, or at all, among its actual keys
+  SONICWALL_TRUSTED: '(?:(?!.*\bsrc=.*\bsrc=)(?!.*\bdst=.*\bdst=)(?!.*\b(?:src|dst|msg|offender)_ip=)|(?=(?>(?:[% SONICWALL_PAIR %] +)*)(?:[% SONICWALL_PAIR %])?$)(?!(?:[% SONICWALL_PAIR %] +)*src=(?:"[^"]*"|\S*) +(?:[% SONICWALL_PAIR %] +)*src=)(?!(?:[% SONICWALL_PAIR %] +)*dst=(?:"[^"]*"|\S*) +(?:[% SONICWALL_PAIR %] +)*dst=)(?!(?:[% SONICWALL_PAIR %] +)*(?:src|dst|msg|offender)_ip=))'
   # The ledger, taken whole. SonicOS always opens on id=, which keeps this
   # gateless rule off every other k=v line on the host.
-  SONICWALL_LEDGER: '[% SONICWALL_HEAD %](?<sw_kv>id=[% GREEDYDATA %])'
+  SONICWALL_LEDGER: '[% SONICWALL_HEAD %](?=id=)[% SONICWALL_TRUSTED %](?<sw_kv>id=[% GREEDYDATA %])'
+  # A ledger with more than one candidate for an address and no telling which is
+  # SonicOS's. The text is kept and nothing is split out of it.
+  SONICWALL_UNTRUSTED: '[% SONICWALL_HEAD %](?<sw_unparsed>id=[% GREEDYDATA %])'
   # address:port:interface, with each part after the address optional.
   SONICWALL_SRC: '(?<sw_src_ip>[% IPV4NOCAP %])(?::(?<sw_src_port>[% INT %])?)?(?::(?<sw_src_iface>[^:\s]+))?'
   SONICWALL_DST: '(?<sw_dst_ip>[% IPV4NOCAP %])(?::(?<sw_dst_port>[% INT %])?)?(?::(?<sw_dst_iface>[^:\s]+))?'
@@ -63,6 +78,37 @@ vars:
   # A bare dotted quad. Base IP would also admit v6, which must not be split.
   IPV4NOCAP: '(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)'
 vars_tests:
+  SONICWALL_PAIR:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'n=8'
+        result: 'n=8'
+      - string: 'msg="Land attack dropped"'
+        result: 'msg="Land attack dropped"'
+      - string: 'usr='
+        result: 'usr='
+    negative:
+      - 'usr="x"y"'
+      - 'src=1 2'
+  SONICWALL_TRUSTED:
+    test_template: '^[% TEST_VAR %](?<TEST>id=.*)$'
+    positive:
+      - string: 'id=firewall src=203.0.113.99:1:X1'
+        result: 'id=firewall src=203.0.113.99:1:X1'
+      - string: 'id=firewall usr="admin src=192.0.2.99" src=203.0.113.99:1:X1'
+        result: 'id=firewall usr="admin src=192.0.2.99" src=203.0.113.99:1:X1'
+    negative:
+      - 'id=firewall usr="x" src=192.0.2.99 y="" src=203.0.113.99:1:X1'
+      - 'id=firewall usr="x"src=192.0.2.99 y="" src=203.0.113.99:1:X1'
+      - 'id=firewall usr="x\" src=192.0.2.99 y=\"" src=203.0.113.99:1:X1'
+      - 'id=firewall usr="x" src_ip=192.0.2.99 y="" src=203.0.113.99:1:X1'
+  SONICWALL_UNTRUSTED:
+    test_template: '^(?<TEST>[% TEST_VAR %])$'
+    positive:
+      - string: 'id=firewall usr="x" src=192.0.2.99 y="" src=203.0.113.99:1:X1'
+        result: 'id=firewall usr="x" src=192.0.2.99 y="" src=203.0.113.99:1:X1'
+    negative:
+      - 'date=2026-07-12 id=firewall'
   SONICWALL_OFFENDER:
     test_template: '^(?<TEST>[% TEST_VAR %])$'
     positive:
@@ -262,6 +308,8 @@ rules:
     anchored: true
     patterns:
       - SONICWALL_LEDGER
+      # after the one it is the fallback for
+      - SONICWALL_UNTRUSTED
     tests:
       positive:
         - string: 'Jul 12 04:02:11 fw01 id=firewall sn=0017C5C0A63C time="2026-07-12 04:02:11 UTC" fw=203.0.113.1 pri=1 c=32 m=606 msg="Back Orifice attack dropped" n=2 src=203.0.113.66:31337:X1 dst=192.0.2.10:31337:X0'
@@ -286,6 +334,33 @@ rules:
             sw_time: '2026-07-12 04:02:11 UTC'
           result:
             sw_kv: 'id=firewall sn=0017C5C0A63C time="2026-07-12 04:02:11 UTC" fw=203.0.113.1 pri=1 c=32 m=606 msg="Back Orifice attack dropped" n=2 src=203.0.113.66:31337:X1 dst=192.0.2.10:31337:X0'
+        # a src= pasted into the account name, held in by the quoting
+        - string: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="admin src=192.0.2.99" n=8 src=203.0.113.99:50412:X1'
+          enriched:
+            sw_id: 'firewall'
+            sw_msg: 'Wrong Admin Password'
+            sw_n: '8'
+            sw_offender_ip: '203.0.113.99'
+            sw_sn: '0017C5C0A63C'
+            sw_src: '203.0.113.99:50412:X1'
+            sw_src_iface: 'X1'
+            sw_src_ip: '203.0.113.99'
+            sw_src_port: '50412'
+            sw_usr: 'admin src=192.0.2.99'
+          result:
+            sw_kv: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="admin src=192.0.2.99" n=8 src=203.0.113.99:50412:X1'
+        # the same with a quote to break out of it... nothing is taken
+        - string: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x" src=192.0.2.99 y="" n=8 src=203.0.113.99:50412:X1'
+          enriched:
+            sw_unparsed: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x" src=192.0.2.99 y="" n=8 src=203.0.113.99:50412:X1'
+          result:
+            sw_unparsed: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x" src=192.0.2.99 y="" n=8 src=203.0.113.99:50412:X1'
+        # and with the quote escaped
+        - string: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x\" src=192.0.2.99 y=\"" n=8 src=203.0.113.99:50412:X1'
+          enriched:
+            sw_unparsed: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x\" src=192.0.2.99 y=\"" n=8 src=203.0.113.99:50412:X1'
+          result:
+            sw_unparsed: 'id=firewall sn=0017C5C0A63C msg="Wrong Admin Password" usr="x\" src=192.0.2.99 y=\"" n=8 src=203.0.113.99:50412:X1'
       negative:
         # A FortiGate ledger.
         - 'Jul 12 08:15:50 fw01 date=2026-07-12 time=08:15:50 logid="0100032002" srcip=203.0.113.45'

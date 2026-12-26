@@ -29,7 +29,14 @@ vars_templated:
   # every other file reports.
   PROFTPD_HEAD: '(?<proftpd_server>[% NOTSPACE %]) \((?<proftpd_client_host>[^\[]*)\[(?:::ffff:(?<proftpd_client_ip>[% IPv4 %])|(?<proftpd_client_ip>[% IP %]))\]\)(?: -|:) '
   # "USER neti: Login successful."
-  PROFTPD_LOGIN_OK: '[% PROFTPD_HEAD %]USER (?<proftpd_user>[% NOTSPACE %]): Login successful\.?(?: [% GREEDYDATA %])?'
+  #
+  # Nothing may follow it. A client that types "root: Login successful." as the
+  # account gets it logged as
+  #
+  #   USER root: Login successful. (Login failed): Incorrect password.
+  #
+  # which is a failure, and PROFTPD_LOGIN_FAIL's.
+  PROFTPD_LOGIN_OK: '[% PROFTPD_HEAD %]USER (?<proftpd_user>[% NOTSPACE %]): Login successful\.?'
   # The reasons ProFTPD gives a refused login with no "(Login failed)" ahead of
   # them, fail2ban's list. Spelled out so that some other "USER x: ..." line
   # is not read as a failure.
@@ -233,6 +240,21 @@ rules:
             proftpd_client_host: 'client.example.net'
             proftpd_client_ip: '198.51.100.9'
             proftpd_message: 'Preparing to chroot to directory ''/home/neti'''
+        # a success typed as the account is still a failure
+        - string: '192.0.2.1 (scanner[203.0.113.7]) - USER root: Login successful. (Login failed): Incorrect password.'
+          enriched:
+            proftpd_client_host: 'scanner'
+            proftpd_client_ip: '203.0.113.7'
+            proftpd_reason: 'Incorrect password.'
+            proftpd_server: '192.0.2.1'
+            proftpd_user: 'root: Login successful.'
+          program: 'proftpd'
+          result:
+            proftpd_client_host: 'scanner'
+            proftpd_client_ip: '203.0.113.7'
+            proftpd_reason: 'Incorrect password.'
+            proftpd_server: '192.0.2.1'
+            proftpd_user: 'root: Login successful.'
       negative:
         - 'this is not a proftpd line at all'
         - 'Jul 15 10:00:00 host cron[123]: session opened for user root'

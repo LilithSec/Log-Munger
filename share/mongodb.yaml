@@ -54,7 +54,12 @@ vars_templated:
   # "[conn1] Failed to authenticate root@admin with mechanism MONGODB-CR: AuthenticationFailed UserNotFound ..."
   # "[conn1] Failed to authenticate root@admin from client 192.0.2.35:41234 with mechanism SCRAM-SHA-1: AuthenticationFailed: ..."
   # The database is the part after the last "@", since the user may hold one.
-  MONGO_TEXT_AUTH_FAILED: '[% MONGO_TEXT_HEAD %](?<mongo_msg>Failed to authenticate) (?<mongo_attr_principalName>\S+)@(?<mongo_attr_authenticationDatabase>[^\s@]+)(?: from client (?<mongo_attr_client>\S+))? with mechanism (?<mongo_attr_mechanism>\S+): (?<mongo_attr_error>.*)'
+  #
+  # The user is the client's to write, and the error after the address may repeat
+  # it, so a " from client " or " with mechanism " planted in it can not be told
+  # from the real one by its position. A line with either twice is left to
+  # MONGO_TEXT_MESSAGE, which takes no address from it.
+  MONGO_TEXT_AUTH_FAILED: '[% MONGO_TEXT_HEAD %](?<mongo_msg>Failed to authenticate) (?!.* from client .* from client )(?!.* with mechanism .* with mechanism )(?<mongo_attr_principalName>.+)@(?<mongo_attr_authenticationDatabase>[^\s@]+)(?: from client (?<mongo_attr_client>\S+))? with mechanism (?<mongo_attr_mechanism>\S+): (?<mongo_attr_error>.*)'
   # "[initandlisten] connection accepted from 127.0.0.1:58774 #2261 (1 connection now open)"
   MONGO_TEXT_CONN_ACCEPTED: '[% MONGO_TEXT_HEAD %](?<mongo_msg>connection accepted) from (?<mongo_attr_remote>\S+) #(?<mongo_attr_connectionId>[% INT %]) \((?<mongo_attr_connectionCount>[% INT %]) connections? now open\)'
   # "[conn1] end connection 192.0.2.35:53276 (0 connections now open)"
@@ -323,6 +328,38 @@ rules:
             mongo_t: '2016-11-20T13:07:49.781+0100'
             mongo_ctx: 'conn2271'
             mongo_msg: 'authenticate db: admin { authenticate: 1, nonce: "xxx", user: "root", key: "xxx" }'
+        # a client planted in the user... no address is taken
+        - string: '[conn1] Failed to authenticate x@admin from client 192.0.2.99:1 with mechanism SCRAM-SHA-1: z@admin from client 203.0.113.7:41234 with mechanism SCRAM-SHA-1: AuthenticationFailed: x'
+          enriched:
+            mongo_ctx: 'conn1'
+            mongo_msg: 'Failed to authenticate x@admin from client 192.0.2.99:1 with mechanism SCRAM-SHA-1: z@admin from client 203.0.113.7:41234 with mechanism SCRAM-SHA-1: AuthenticationFailed: x'
+          program: 'mongod'
+          result:
+            mongo_ctx: 'conn1'
+            mongo_msg: 'Failed to authenticate x@admin from client 192.0.2.99:1 with mechanism SCRAM-SHA-1: z@admin from client 203.0.113.7:41234 with mechanism SCRAM-SHA-1: AuthenticationFailed: x'
+        # a user with a space in it
+        - string: '[conn1] Failed to authenticate a b@admin from client 203.0.113.7:41234 with mechanism SCRAM-SHA-1: AuthenticationFailed: x'
+          enriched:
+            mongo_attr_authenticationDatabase: 'admin'
+            mongo_attr_client: '203.0.113.7:41234'
+            mongo_attr_client_ip: '203.0.113.7'
+            mongo_attr_client_port: '41234'
+            mongo_attr_error: 'AuthenticationFailed: x'
+            mongo_attr_mechanism: 'SCRAM-SHA-1'
+            mongo_attr_principalName: 'a b'
+            mongo_ctx: 'conn1'
+            mongo_msg: 'Failed to authenticate'
+          numeric:
+            - mongo_attr_client_port
+          program: 'mongod'
+          result:
+            mongo_attr_authenticationDatabase: 'admin'
+            mongo_attr_client: '203.0.113.7:41234'
+            mongo_attr_error: 'AuthenticationFailed: x'
+            mongo_attr_mechanism: 'SCRAM-SHA-1'
+            mongo_attr_principalName: 'a b'
+            mongo_ctx: 'conn1'
+            mongo_msg: 'Failed to authenticate'
       negative:
         - 'this is not a mongodb json log line'
         - string: '{"t":{"$date":"2026-07-27T02:49:30.131+00:00"},"s":"I","c":"NETWORK","id":22943,"ctx":"listener","msg":"Connection accepted","attr":{"remote":"192.168.14.15:52111","connectionId":7}}'
