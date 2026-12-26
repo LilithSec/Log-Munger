@@ -77,10 +77,15 @@ The same skeleton generation is available from `degrok -f <file> -r` and from
 ## Gotchas
 
 - Capture names :: Grok is liberal about them and Perl named groups are not — they must
-  match `[A-Za-z_]\w*`. A `-` in a name, so `%{IP:src-ip}` becoming `(?<src-ip>...)`, will
-  not compile. Rename it to `src_ip`. This is caught at load and test time.
+  match `[A-Za-z_]\w*`. A name holding anything else, as in `%{IP:src-ip}` or
+  `%{IP:[source][ip]}`, is not converted. Rename it, to `src_ip` say, and convert it again.
+  A name starting with a digit is converted, but will not compile.
+- Types :: Grok can take a type after the name, as in `%{NUMBER:bytes:int}`. That form is not
+  converted either. Drop the type and use [`convert`](rule-files.md#convert--coerce-captured-fields)
+  in the rule file instead.
 - No leftover `%{...}` :: Any that survives into a compiled pattern is a hard error, so an
-  un-degrokked reference cannot silently pass through.
+  un-degrokked reference cannot silently pass through. That goes for the forms above that
+  are not converted. `test_all` reports one in any var, whether or not a rule uses it.
 - Anchoring :: Grok patterns are often used unanchored. If you want whole-line matching,
   the grok `^...$` equivalent, set `anchored: true` on the rule rather than baking
   `\A...\z` into every pattern.

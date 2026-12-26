@@ -183,12 +183,12 @@ The distribution ships a primitive library plus ready-to-use rule files
 | `fortinet`                | FortiGate/FortiOS key=value logs                                                            |
 | `sonicwall`               | SonicWall/SonicOS key=value logs                                                            |
 | `fail2ban`                | fail2ban ban/unban actions                                                                  |
-| `kur` / `ereshkigal`      | Rules for ereshkigal and it's related backend bit, kur.                                     |
-| `galla` / `baphomet`      | Rules for baphomet and it's related backend bit, galla.                                     |
+| `kur` / `ereshkigal`      | The firewall ban daemon `kur`, and `ereshkigal`, which supervises it                        |
+| `galla` / `baphomet`      | The log watcher `galla`, which decides who to ban, and `baphomet`, which supervises it      |
 | `daemonlogger`            | daemonlogger's rolling packet capture                                                       |
 | `virani`                  | Virani, which carves per-request pcaps out of daemonlogger's capture set                    |
-| `mojo_cape_submit`        | `mojo_cape_submit`/`nergal` rules for CAPEv2, submission endpoint receiving for CAPE::Utils |
-| `suricata_extract_submit` | `suricata_extract_submit` rules for CAPEv2, sample suricata extract shipper for CAPE::Utils |
+| `mojo_cape_submit`        | CAPE::Utils' web front ends to a CAPEv2 sandbox, `mojo_cape_submit` and `nergal`            |
+| `suricata_extract_submit` | CAPE::Utils' tool for submitting files Suricata extracted to a CAPEv2 sandbox               |
 
 **Databases, storage, and the host itself**
 

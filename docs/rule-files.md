@@ -162,7 +162,7 @@ After a pattern matches, three optional steps run against the captured fields, a
 this order: **decompose → geoip → convert**. Each may be set per-rule or once at file
 level as a default. A new field never clobbers an existing capture; the values that do
 change in place are the fields a `convert` names and the source field of a `nested: true`
-json decompose with no prefix.
+json decompose with no prefix, or one that comes to the same name.
 
 ### `decompose` — break captured fields down further
 
@@ -307,10 +307,10 @@ SELinux logs `avc: denied` and AppArmor logs `apparmor="DENIED"` for the same ve
 `auditd.yaml` captures both into `mac_result` and lowercases it. Whatever uses the
 field then does not have to care which LSM produced the line.
 
-`mac` exists for the same reason one layer down. The four spellings in the wild,
-`C4:D8:D5:3B:8C:4B`, `C4-D8-D5-3B-8C-4B`, `c4d8.d53b.8c4b` and the kernel's space-separated
-`c4 d8 d5 3b 8c 4b`, all normalize to `c4:d8:d5:3b:8c:4b`, so an address from a
-`ll header` dump compares directly against one from an ARP line. A value that is not
+`mac` exists for the same reason one layer down. The five spellings in the wild,
+`C4:D8:D5:3B:8C:4B`, `C4-D8-D5-3B-8C-4B`, `c4d8.d53b.8c4b`, the kernel's space-separated
+`c4 d8 d5 3b 8c 4b`, and the bare `c4d8d53b8c4b`, all normalize to `c4:d8:d5:3b:8c:4b`, so an
+address from a `ll header` dump compares directly against one from an ARP line. A value that is not
 twelve hex digits once the separators are stripped is left as it was.
 
 `hex` is for logs that hex-encode a value rather than quote it. auditd writes a field that
@@ -357,15 +357,14 @@ Rule `tests` validate a rule's patterns: each `positive` string must match one o
 rule's patterns and its raw named captures must equal `result`; each `negative` string must
 match none of them. An empty list of either is reported as a warning.
 
-The captures are compared before enrichment with `decompose`, `geoip`,
-and `convert` are not being applied here. Those are covered separately: each `decompose`
-entry has its own `tests`, and the `numeric` and `enriched` keys described below put
-`convert` and `decompose` under test as the rule uses them; `geoip` needs a database and
-stays a runtime concern. So a rule test's `result` lists the
-`(?<...>)` captures only, and numbers appear as strings (e.g. `ssh_src_port: '54321'`) even
-when a `convert:` coerces them at runtime. See the bundled `sshd.yaml` / `netfilter.yaml`
-for full worked examples, the rule tests expect the raw port string and the still-whole
-`nf_kv` blob respectively.
+The captures are compared before enrichment, so `decompose`, `geoip`, and `convert` are not
+applied here. Those are covered separately: each `decompose` entry has its own `tests`, and
+the `numeric` and `enriched` keys described below put `convert` and `decompose` under test as
+the rule uses them; `geoip` needs a database and stays a runtime concern. So a rule test's
+`result` lists the `(?<...>)` captures only, and numbers appear as strings (e.g.
+`ssh_src_port: '54321'`) even when a `convert:` coerces them at runtime. See the bundled
+`sshd.yaml` and `netfilter.yaml` for full worked examples. Their rule tests expect the raw
+port string and the still-whole `nf_kv` blob respectively.
 
 A test case may also name the `program` the line arrived under, and that puts the rule's
 `gate` under test alongside its patterns. On a `positive` case the gate must accept the

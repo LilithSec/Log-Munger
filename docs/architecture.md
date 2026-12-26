@@ -83,13 +83,13 @@ patterns anchored and tested.
   blob, that the later steps then work on.
 - geoip next :: So it can look up an address decompose just produced, and it sees
   that address while the value is still the original string.
-- convert last :: So it can look up an address decompose just produced. No specific reason
-  this is ordered post geoip.
+- convert last :: So it can coerce a field decompose just produced, and so it only changes a
+  value once geoip is done with it.
 
 Decompose and geoip only add keys that are absent, never overwriting an existing capture,
-with one exception: a `nested: true` json decompose with no prefix replaces its own source
-field with the decoded structure. `convert` is the step that changes existing values, and
-only for the fields it names.
+with one exception: a `nested: true` json decompose replaces its own source field with the
+decoded structure when it has no prefix, or one that comes to the same name. `convert` is
+the step that changes existing values, and only for the fields it names.
 
 ## Testing
 

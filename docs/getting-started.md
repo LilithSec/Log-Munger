@@ -30,10 +30,10 @@ README has the `pkg` / `apt-get` lines.
 
 ## The log-record model
 
-Log-Munger works on a **log record**: a hash of named fields. This mirrors what you from
+Log-Munger works on a **log record**: a hash of named fields. This mirrors what you get from
 syslog-ng's JSON template.
 
-example:
+For example:
 
 ```json
 { "PROGRAM": "sshd", "HOST": "mail01", "MESSAGE": "Failed password for root from 203.0.113.7 port 44444 ssh2" }

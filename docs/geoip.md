@@ -4,9 +4,9 @@ Log-Munger can enrich captured IP addresses with data from a
 [MaxMind](https://www.maxmind.com/) `.mmdb` database (GeoLite2 / GeoIP2), using
 [`IP::Geolocation::MMDB`](https://metacpan.org/pod/IP::Geolocation::MMDB).
 
-This is an soft dependency: `IP::Geolocation::MMDB` is only `require`d — and
-the database only opened, when you actually pass a database path. If you never use geoip,
-you don't need the module installed.
+This is a soft dependency: `IP::Geolocation::MMDB` is only `require`d, and the database only
+opened, when you actually pass a database path. If you never use geoip, you don't need the
+module installed.
 
 ## Enabling it
 
@@ -83,8 +83,9 @@ If no flagged field resolves, no `geoip` key is added.
 
 ## Timing
 
-GeoIP runs after `decompose` (see
+GeoIP runs after `decompose` and before `convert` (see
 [architecture](architecture.md#why-the-enrichment-order-is-fixed)), which buys two things:
 
 - It can look up an address a `decompose` step produced, such as `nf_SRC` split out of the
   kernel firewall blob.
+- It sees that address as it was logged, before a `convert` can change it.

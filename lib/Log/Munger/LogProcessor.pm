@@ -556,8 +556,9 @@ sub _compile_decompose {
 #
 #     - $captures :: Hash ref of the captured fields. Modified in place. New
 #         fields never clobber an existing capture; the one overwrite is a
-#         nested json decompose with no prefix, which replaces its own source
-#         field with the decoded structure.
+#         nested json decompose whose key comes to the name of its own source
+#         field, as it does with no prefix, which replaces that field with the
+#         decoded structure.
 #
 # Returns nothing. Never dies.
 #
@@ -763,9 +764,10 @@ sub _json_flatten {
 # Args:
 #
 #     - $convert :: The convert map as written in the rule file. A hash ref of
-#         field => type, where type is one of int, float, lc, uc, or mac.
+#         field => type, where type is one of int, float, lc, uc, mac, or hex.
 #         Aliases: integer for int; num/number for float; lower/lowercase and
-#         upper/uppercase for the case folds; macaddr/mac_address for mac.
+#         upper/uppercase for the case folds; macaddr/mac_address for mac;
+#         unhex/hexdecode for hex. Case does not matter.
 #
 # Returns a hash ref of field => canonical type. Dies on an unknown type.
 #

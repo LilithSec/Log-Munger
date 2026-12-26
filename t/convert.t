@@ -98,7 +98,7 @@ is_deeply(
 	'lc/uc aliases normalize'
 );
 
-# mac: a MAC address is written four different ways depending on who printed
+# mac: a MAC address is written five different ways depending on who printed
 # it, and a consumer correlating one field against another should not have to
 # reconcile them
 my $mac_convert = Log::Munger::LogProcessor->_compile_convert( { 'm' => 'mac' } );

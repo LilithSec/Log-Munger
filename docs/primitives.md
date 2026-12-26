@@ -4,8 +4,8 @@
 `vars_templated`) and their tests, but no `rules:`. Consumer rule files pull it in with
 `includes: [base]` and reference its primitives as `[% NAME %]`.
 
-The names and semantics names purpose were originally borrowed from the grok primitive
-collection from Logstash to make porting easy.
+The names, and what each one matches, were originally borrowed from Logstash's collection of
+grok primitives to make porting easy.
 
 > To see any primitive's fully-resolved regexp:
 > `log_munger dump_rule_file -f base --var <NAME>`.

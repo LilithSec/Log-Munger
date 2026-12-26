@@ -547,7 +547,7 @@ sub _test_var_positive {
 
 	my $test_int = 0;
 	foreach my $test ( @{$positive} ) {
-		# an undef entry ends the list, matching the while loop this replaced
+		# an undef entry ends the list
 		last if ( !defined($test) );
 
 		my $twhere = $pwhere . '.' . $test_int;
@@ -628,7 +628,7 @@ sub _test_var_negative {
 
 	my $test_int = 0;
 	foreach my $test ( @{$negative} ) {
-		# an undef entry ends the list, matching the while loop this replaced
+		# an undef entry ends the list
 		last if ( !defined($test) );
 
 		my $twhere = $nwhere . '.' . $test_int;
@@ -657,12 +657,13 @@ sub _test_var_negative {
 # enough to be worth checking for by name.
 #
 # Leftover grok "%{...}" means a pattern was copied in from logstash and never run
-# through Log::Munger::Degrok. An illegal named capture means a grok capture name
-# came across as-is when Perl will not take it; grok is happy with "src-ip" and
-# Perl only accepts [A-Za-z_]\w*. An embedded newline usually means a YAML "|"
-# block scalar leaked its terminator into the middle of a pattern, which leaves it
-# unable to match a single line log while looking perfectly fine in the file. And
-# a string that will not compile at all is caught here rather than at match time.
+# through Log::Munger::Degrok, or uses a form Degrok leaves alone. An illegal named
+# capture means a grok capture name was carried over when Perl will not take it;
+# grok is happy with "src-ip" and Perl only accepts [A-Za-z_]\w*. An embedded
+# newline usually means a YAML "|" block scalar leaked its terminator into the
+# middle of a pattern, which leaves it unable to match a single line log while
+# looking perfectly fine in the file. And a string that will not compile at all is
+# caught here rather than at match time.
 #
 # The capture name scan skips (?<= and (?<! since those are lookbehind assertions
 # rather than named captures.
