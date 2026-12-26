@@ -93,7 +93,7 @@ vars_tests:
 # dstip never feeds the offender at all. On an outbound session dstip is the
 # only remote address in the record.
 #
-# All four come from the kv decompose rather than from a pattern, so which of
+# The raw ones come from the kv decompose rather than from a pattern, so which of
 # them exist varies with the log type. A geoip entry for an uncaptured field
 # does nothing.
 geoip:

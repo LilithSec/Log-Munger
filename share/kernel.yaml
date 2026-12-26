@@ -4,13 +4,14 @@
 #
 # Gates on the syslog PROGRAM field being "kernel". Patterns are anchored (each
 # must match the whole MESSAGE) and first-match wins. Every capture is
-# namespaced with kernel_ .
+# namespaced with kernel_ , bar mac_result, which auditd.yaml shares.
 #
-# NAMING CONVENTION so every var (and its tests) declares its target kernel:
+# NAMING CONVENTION so every message pattern (and its tests) declares its target
+# kernel:
 #   KERNEL_LINUX_*  -> Linux-only message types (OOM, EXT4/XFS, blk I/O, ...)
 #   KERNEL_FBSD_*   -> FreeBSD-only message types (signal-exit, GEOM/ZFS, ...)
-# The vars_tests and the rule-level positive tests are grouped under matching
-# "Linux" / "FreeBSD" headers in the same order.
+# The pieces they are built from or taken apart with have neither. Each rule-level
+# positive test is marked "[Linux]" or "[FreeBSD]" with the pattern it is for.
 #
 # NOTE: netfilter/iptables/ufw firewall lines ("[UFW BLOCK] IN=eth0 SRC=...")
 # ALSO arrive with PROGRAM=kernel and are handled by share/netfilter.yaml. This
@@ -321,8 +322,8 @@ vars_templated:
   #   ahci0: <AMD 300 Series AHCI SATA controller> mem 0xfd580000-0xfd59ffff irq 33 at device 0.1 on pci1
   #   hdacc0: <NVIDIA (0x0093) HDA CODEC> at cad 0 on hdac0
   #
-  # The resource clause is matched lazily so it stops at the last " on ", which
-  # is the one naming the parent.
+  # The parent is a single word and ends the line, so the " on " taken is the last
+  # one, however many the resource clause has in it.
   KERNEL_FBSD_PROBE_ATTACH: '(?<kernel_newbus_device>[a-z][a-z0-9_]*[0-9]+): <(?<kernel_newbus_desc>[^>]*)> (?<kernel_newbus_resources>[% GREEDYDATA %]?) ?on (?<kernel_newbus_parent>[% NOTSPACE %])'
   # "da0: <ATA ST4000DM000-1F21 CC54> Fixed Direct Access SPC-4 SCSI device"
   # "da11: <General UDisk 5.00> Removable Direct Access SCSI-2 device"
@@ -1061,10 +1062,6 @@ convert:
   kernel_audio_index: int
   kernel_audio_rate: int
   kernel_audio_channels: int
-# Break the quoted apparmor key=value tail into individual kernel_apparmor_*
-# fields. Values are double-quoted, so the split is quote-aware and strips
-# them. The pattern captures the mode ("DENIED") separately as
-# kernel_apparmor_mode; operation, profile, name and comm map 1:1 here.
 decompose:
   # Pull the USB_ERR_* code out of whichever position the message put it in.
   # The one phrasing that carries no code leaves the detail untouched.
@@ -1084,6 +1081,10 @@ decompose:
       - input: 'could not allocate new device'
         result:
           kernel_usb_error_detail: 'could not allocate new device'
+  # Break the quoted apparmor key=value tail into individual kernel_apparmor_*
+  # fields. Values are double-quoted, so the split is quote-aware and strips
+  # them. The pattern captures the mode ("DENIED") separately as
+  # kernel_apparmor_mode; operation, profile, name and comm map 1:1 here.
   - field: kernel_apparmor_kv
     type: kv
     quoted: true
@@ -1162,13 +1163,13 @@ rules:
       - KERNEL_FBSD_UGEN
       - KERNEL_FBSD_CAM_ATTACH
       - KERNEL_FBSD_LINK
-      # newbus after CAM_ATTACH and LINK, both of which it would otherwise
-      # shadow; GONE and DETACH before the two attach forms
+      # newbus: a device going away, then the attach forms
       - KERNEL_FBSD_NEWBUS_GONE
       - KERNEL_FBSD_NEWBUS_DETACH
       - KERNEL_FBSD_NEWBUS_ATTACH_DESC
-      # the probe form last of the attach patterns: it is the same shape with a
-      # resource clause, so the plainer one gets first refusal
+      # after ATTACH_DESC: it is the same shape with a resource clause that may be
+      # empty, so it would take those lines too, and the plainer one gets first
+      # refusal
       - KERNEL_FBSD_PROBE_ATTACH
       - KERNEL_FBSD_NEWBUS_ATTACH
       # ---- boot probe detail, all keyed on a peripheral name ----

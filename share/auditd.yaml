@@ -6,7 +6,8 @@
 # are themselves quoted. auditd writes its own file, so this file is gateless
 # and anchored: feed raw lines with process_item(item => $line). The pattern
 # peels off the type, the audit() id, the outer field blob and the optional
-# nested msg, and two quote-aware kv decomposes split the blobs.
+# nested msg, and quote-aware kv decomposes split the blobs. log_format = ENRICHED
+# adds a third blob, which is split the same way.
 #
 # Type-specific patterns sit ahead of the generic AUDITD catch-all and
 # recognise the common USER_*, cred, user and group management, SELinux AVC,
@@ -21,7 +22,8 @@
 # Captures that only some patterns produce: audit_avc_action and
 # audit_avc_perms (SELinux), audit_apparmor and audit_msg_apparmor (AppArmor),
 # and the LSM-agnostic mac_result, which carries the verdict for both and is
-# lowercased by convert.
+# lowercased by convert. audit_msg_acct_decoded and audit_msg_cmd_decoded are
+# there when auditd hex-encoded the value.
 #
 # Per-record only. Correlating the several records of one event, which share an
 # audit id across separate lines, is stateful and left to the consumer.
@@ -58,10 +60,11 @@ vars_templated:
   #
   # --- type-specific patterns (matched BEFORE the generic AUDITD below) ---
   #
-  # USER_AUTH / USER_ACCT / CRED_ACQ / CRED_DISP / CRED_REFR / USER_START /
-  # USER_END: an outer pid/uid/auid/ses blob followed by a nested single-quoted
-  # msg='...' sub-record carrying op/acct/exe/hostname/addr/terminal/res. The
-  # nested blob is decomposed into audit_msg_* (acct/exe/hostname/addr/res).
+  # USER_AUTH / USER_ACCT / USER_ERR / CRED_ACQ / CRED_DISP / CRED_REFR /
+  # USER_START / USER_END: an outer pid/uid/auid/ses blob followed by a nested
+  # single-quoted msg='...' sub-record carrying
+  # op/acct/exe/hostname/addr/terminal/res. The nested blob is decomposed into
+  # audit_msg_* (acct/exe/hostname/addr/res).
   AUDITD_USER_AUTH: 'type=(?<audit_type>USER_AUTH|USER_ACCT|USER_ERR|CRED_ACQ|CRED_DISP|CRED_REFR|USER_START|USER_END) [% AUDITD_ID %]: (?<audit_fields>.*?)[% AUDITD_NESTED_MSG %][% AUDITD_ENRICHED %]'
   # USER_LOGIN: an outer pid/uid/auid/ses(/res) blob plus a nested msg='...' that
   # carries op/acct/addr/terminal (and often res). uid/auid/ses/res come from the

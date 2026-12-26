@@ -56,8 +56,7 @@ vars_templated:
   # "Exit before auth from <192.0.2.5:64040>: Exited normally"
   # A session that closed without ever authenticating -- a scanner, a health
   # check, a client that gave up, or one that ran out of tries. The account
-  # and the count of failures are pulled out where dropbear gives them. Kept
-  # ahead of DROPBEAR_EXIT because that one would otherwise take it. The peer
+  # and the count of failures are pulled out where dropbear gives them. The peer
   # comes first here, so nothing the client typed can move it.
   DROPBEAR_EXIT_BEFORE_AUTH: '[% DROPBEAR_PREFIX %][Ee]xit before auth from <[% DROPBEAR_PEER %]>: (?:\(user ''(?<dropbear_user>.*?)'', (?<dropbear_fails>[% INT %]) fails\): )?(?<dropbear_exit_reason>[% GREEDYDATA %])'
   # "Exit before auth (user 'root', 10 fails): Max auth tries reached - user 'root' from 192.0.2.5:60588"
@@ -203,7 +202,6 @@ rules:
       - DROPBEAR_NONEXISTENT_USER
       - DROPBEAR_TOO_MANY
       - DROPBEAR_CHILD_CONNECTION
-      # Before DROPBEAR_EXIT, which also matches the "Exit before auth" shape
       - DROPBEAR_EXIT_BEFORE_AUTH
       - DROPBEAR_EXIT_BEFORE_AUTH_OLD
       - DROPBEAR_EXIT

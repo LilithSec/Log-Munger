@@ -7,9 +7,9 @@
 # wins. Every capture is namespaced with ssmtp_ .
 #
 # sSMTP has no queue: a message is either handed to the smarthost immediately
-# or lost. These two lines are the entire record of which happened, so a
-# rejection here means a mail nothing else will ever mention again -- cron
-# output most often.
+# or lost. What it logs is the entire record of which happened, so a rejection
+# here means a mail nothing else will ever mention again -- cron output most
+# often.
 includes:
 - base
 vars_templated:

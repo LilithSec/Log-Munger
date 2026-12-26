@@ -4,15 +4,17 @@
 # pam_unix lines are emitted under MANY syslog programs (sshd, su, sudo, cron,
 # login, ...), so this file is GATELESS: the rule has no gate and instead relies
 # on being anchored (each pattern must match the whole MESSAGE) plus a leading
-# literal -- "pam_" for the Linux-PAM shapes, "in " for the OpenPAM one -- so
-# that only genuine PAM lines match. First match wins.
+# literal -- "pam_" or "(pam_" for the Linux-PAM shapes, "in " for the OpenPAM
+# one -- so that only genuine PAM lines match. First match wins.
 #
-# PAM_AUTH_ERROR is the one exception, having no such prefix to key on. It is
-# held to an exact literal and a username for that reason; see the note there.
+# PAM_AUTH_FAILURE_BARE and PAM_AUTH_ERROR are the exceptions, having no such
+# prefix to key on. Each is held to exact wording for that reason; see the notes
+# there.
 #
 # Every capture is namespaced with pam_ .
 #
-# Two shapes are handled:
+# Two shapes are most of what is logged. The rest, such as account expiry, faillock
+# and pam_tally2 lockouts, and OpenPAM's own, are described at their patterns.
 #   * the authentication-failure line, e.g.
 #       pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root
 #     ruser, rhost, and user are captured by the pattern, being what a client
@@ -108,10 +110,10 @@ vars_templated:
   # On an LDAP-backed host each one follows an nslcd "Invalid credentials" line
   # for the same account.
   #
-  # Alone among the patterns here it has no "pam_" or "in " prefix to key on,
-  # and this file is gateless. It is therefore pinned to the exact literal and
-  # a username with nothing optional and no trailing GREEDYDATA -- a looser
-  # form would claim any program's "Authentication error" line.
+  # Like PAM_AUTH_FAILURE_BARE it has no "pam_" or "in " prefix to key on, and
+  # this file is gateless. It is therefore pinned to the exact literal and a
+  # username with nothing optional and no trailing GREEDYDATA -- a looser form
+  # would claim any program's "Authentication error" line.
   PAM_AUTH_ERROR: 'Authentication error; user=(?<pam_user>[% USERNAME %])'
 vars_tests:
   PAM_FAILURE_KV:
@@ -261,8 +263,8 @@ vars:
 # geoip step).
 geoip:
 - pam_rhost
-# Coerce uids to integers. pam_uid appears both in the decomposed kv blob
-# (auth failures) and in the session pattern.
+# Coerce uids and the failure count to integers. pam_uid comes from the decomposed
+# kv blob (auth failures) and from the session and pam_tally2 patterns.
 convert:
   pam_uid: int
   pam_euid: int
@@ -304,12 +306,12 @@ rules:
       - PAM_TALLY2
       - PAM_SUCCEED_IF
       - PAM_OPENPAM
-      # last: the one pattern with no pam_ / in prefix to key on
+      # last: nothing to key on but its exact wording
       - PAM_AUTH_ERROR
     tests:
       positive:
-        # auth-failure lines -- decompose does NOT run in rule-tests, so the
-        # result is the raw pattern captures (header + whole pam_kv blob).
+        # auth-failure lines. result is the raw captures, with the pam_kv blob
+        # still whole, and enriched is what they become once it is split.
         - string: 'pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.7 user=root'
           enriched:
             pam_euid: '0'

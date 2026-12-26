@@ -85,8 +85,6 @@ rules:
     field: MESSAGE
     anchored: true
     patterns:
-      # "Initial synchronization" before "Synchronized": the longer wording is
-      # a different event and would otherwise never be reached
       - TIMESYNCD_INITIAL
       - TIMESYNCD_SYNCHRONIZED
       - TIMESYNCD_TIMEOUT

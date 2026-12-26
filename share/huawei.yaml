@@ -229,9 +229,9 @@ vars_tests:
 # up into that one field. All seven are listed as well, so a consumer looking
 # for the vendor's own name still gets the lookup.
 #
-# hw_text_ip is deliberately absent. When it is set it is also what fed
-# hw_offender_ip, so looking it up again would duplicate the answer under a
-# second name.
+# hw_text_ip is deliberately absent. Where it matters, on an event whose pair list
+# has no address, it is also what fed hw_offender_ip, so looking it up again would
+# duplicate the answer under a second name.
 geoip:
   - hw_offender_ip
   - hw_SourceIp

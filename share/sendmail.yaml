@@ -28,7 +28,7 @@
 #
 # Note that a delivery takes at least two lines -- one from=, one to= per
 # recipient -- joined only by the queue id, which is why sendmail_qid is
-# captured on every pattern here.
+# captured wherever a line has one. Connection-level lines often do not.
 includes:
 - base
 vars_templated:
@@ -65,9 +65,10 @@ vars_templated:
   # "host.example.com [192.0.2.5]" as the relay= value. Fed to the second
   # decompose so the address can be looked up.
   #
-  # The host is often "[192.0.2.5]" on its own when there is no reverse DNS,
-  # which is why it is optional. An IPv6 peer is written "[IPv6:2001:db8::1]",
-  # and the "IPv6:" is dropped so sendmail_relay_ip holds the plain address.
+  # The value is often "[192.0.2.5]" on its own when there is no reverse DNS,
+  # which is why the host is optional. An IPv6 peer is written
+  # "[IPv6:2001:db8::1]", and the "IPv6:" is dropped so sendmail_relay_ip holds
+  # the plain address.
   SENDMAIL_RELAY_INFO: '(?:(?<sendmail_relay_host>[^\[\s]+) )?\[(?:IPv6:)?(?<sendmail_relay_ip>[% IP %])\](?: \(may be forged\))?'
   # "06I02CNi016764: AUTH failure (LOGIN): authentication failure (-13)
   #  SASL(-13): authentication failure: checkpass failed, user=neti,
@@ -270,8 +271,7 @@ vars_tests:
         result: 'starting daemon (8.17.1): SMTP+queueing@00:30:00'
     negative:
       - ''
-# The relay address, whether it came from a transaction blob or from an AUTH
-# failure.
+# The address of the far end, whichever pattern it came from.
 geoip:
   - sendmail_relay_ip
 convert:
@@ -280,9 +280,9 @@ convert:
   sendmail_pri: int
   sendmail_count: int
   sendmail_pregreet_secs: int
-# Split the comma-separated kv blob, then split the relay clause out of what
-# that produced. Order matters: the second entry works on a field the first
-# one created.
+# Split the comma-separated kv blob, then split the relay clause. Order matters:
+# the second entry works on sendmail_relay, which the first creates unless the
+# pattern already captured it.
 # No prefix on the kv split beyond sendmail_, since the keys are already
 # sendmail's own names (from, to, size, nrcpts, proto, daemon, relay, mailer,
 # delay, stat, dsn).

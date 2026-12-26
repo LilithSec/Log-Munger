@@ -109,8 +109,8 @@ vars_templated:
   # ------------------------------------------------------------------
   # Authentication, TLS and connection handling.
   #
-  # None of these carry a message id, because none of them got far enough for
-  # exim to have accepted a message. They are where the credential stuffing,
+  # Few of these carry a message id, because most of them did not get far enough
+  # for exim to have accepted a message. They are where the credential stuffing,
   # the open-relay probing and the TLS misconfiguration live.
   # ------------------------------------------------------------------
   # "login authenticator failed for (helo) [203.0.113.7]: 535 Incorrect
@@ -189,8 +189,8 @@ vars_templated:
   EXIM_NO_IP_FOR_HOST: '[% EXIM_PID %]no IP address found for host (?<exim_lookup_host>[% NOTSPACE %]) \(during SMTP connection from [% EXIM_HOST_INFO %][% EXIM_CONN_INFO %]\)'
   # "1rABCD-0001Ab-2x F=<a@b> H=(helo) [203.0.113.7]:43671 I=[192.0.2.1]:25 P=esmtp rejected by local_scan(): Rejected"
   #
-  # A message refused by a local_scan() module such as SA-Exim. Unlike the ACL
-  # rejections it has a message id, and the sender comes before the host.
+  # A message refused by a local_scan() module such as SA-Exim. It always has a
+  # message id, and the sender comes before the host rather than after it.
   EXIM_LOCAL_SCAN_REJECT: '[% EXIM_PID %](?<exim_msgid>[% EXIM_MSGID %]) F=<?(?<exim_sender>[^\s<>]*)>? H=[% EXIM_HOST_INFO %][% EXIM_CONN_INFO %](?: P=(?<exim_proto>[% NOTSPACE %]))? rejected by local_scan\(\): (?<exim_reject_reason>[% GREEDYDATA %])'
   # SA-Exim's verdict on a scanned message:
   #   1rABCD-0001Ab-2x SA: Action: silently tossed message: score=31.0 required=5.0 trigger=30.0 (scanned in 6/6 secs | Message-Id: abc@example.com). From <a@b> (host=mail.example.com [203.0.113.7]) for c@d
@@ -483,8 +483,8 @@ rules:
       - EXIM_FAILED
       - EXIM_AUTH_FAILED
       - EXIM_TLS_ERROR
-      # the connect-ACL form has no verb and no address, so it goes ahead of
-      # the general rejection pattern that expects both
+      # the connect-ACL form, which has no verb, unlike the general rejection
+      # pattern below
       - EXIM_REJECT_CONNECTION
       - EXIM_LOCAL_SCAN_REJECT
       - EXIM_SA_ACTION

@@ -70,7 +70,7 @@ vars_templated:
   # over with NOTSPACE rather than with GREEDYDATA_NO_COLON. It is already
   # captured at the head of the line.
   OPENVPN_VIRTUAL_IP: '[% OPENVPN_PEER %] MULTI: primary virtual IP for [% NOTSPACE %]: (?<openvpn_virtual_ip>[% IP %])'
-  # "AUTH-PAM: BACKGROUND: user ''admin'' failed to authenticate: Authentication
+  # "AUTH-PAM: BACKGROUND: user 'admin' failed to authenticate: Authentication
   #  failure"
   #
   # Has no peer prefix at all -- the PAM helper runs in its own process and

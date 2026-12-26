@@ -146,7 +146,7 @@ rules:
       - SMARTD_ERROR_COUNT
       - SMARTD_TEMPERATURE
       # last two: SMARTD_OTHER takes anything that carried a device head, and
-      # SMARTD_DAEMON anything that did not
+      # SMARTD_DAEMON the things smartd is known to say without one
       - SMARTD_OTHER
       - SMARTD_DAEMON
     tests:

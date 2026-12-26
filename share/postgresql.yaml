@@ -11,13 +11,14 @@
 #
 #   ... FATAL:  password authentication failed for user "neti"
 #
-# So every pattern here treats the prefix as text to be stepped over and keys
-# on the severity instead. The prefix is still captured whole as pgsql_prefix
-# for anyone who knows their own log_line_prefix and wants to pick it apart.
+# So the patterns here treat the prefix as text to be stepped over and key on
+# the severity instead, all but PGSQL_CONTINUATION, whose lines have neither.
+# The prefix is still captured whole as pgsql_prefix for anyone who knows their
+# own log_line_prefix and wants to pick it apart.
 #
 # The connection lines carry the most: "connection received" names the peer,
 # "connection authorized" says who it turned out to be, and a FATAL "password
-# authentication failed" between the two is a failed login.
+# authentication failed" in place of the second is a failed login.
 includes:
 - base
 vars_templated:

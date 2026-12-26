@@ -1,9 +1,9 @@
 ---
 # strongSwan (charon) IPsec/IKE log enrichment.
 #
-# Gates on the syslog PROGRAM field being "charon" or "ipsec". Patterns are
-# anchored (each must match the whole MESSAGE) and first-match wins. Every
-# capture is namespaced with ipsec_ .
+# Gates on the syslog PROGRAM field being "charon", "charon-systemd", "ipsec" or
+# "strongswan". Patterns are anchored (each must match the whole MESSAGE) and
+# first-match wins. Every capture is namespaced with ipsec_ .
 #
 # charon prefixes every line with the worker thread that wrote it and the
 # subsystem it came from:
@@ -42,7 +42,7 @@ vars_templated:
   # On an exposed port this is the scan signature. The local identity is the one
   # the peer asked for, so this is held to one "]..." as IPSEC_SA_ESTABLISHED is.
   IPSEC_NO_CONFIG: '[% IPSEC_HEAD %](?!.*\]\.\.\..*\]\.\.\.)no matching (?<ipsec_missing>peer config|CHILD_SA config|proposal) found(?: for (?<ipsec_local_ip>[% IP %])\[(?<ipsec_local_id>[^\]]*)\]\.\.\.(?<ipsec_remote_ip>[% IP %])\[(?<ipsec_remote_id>[^\]]*)\])?(?:, (?<ipsec_detail>[% GREEDYDATA %]))?'
-  # "authentication of ''client'' with EAP successful"
+  # "authentication of 'client' with EAP successful"
   # "EAP-MSCHAPV2 verification failed, retry (0) left"
   IPSEC_AUTH: '[% IPSEC_HEAD %](?<ipsec_auth_message>(?:authentication of |EAP-|RSA |initiating |peer didn''t )[% GREEDYDATA %])'
   # "IKE_SA remote[1] state change: CONNECTING => ESTABLISHED"

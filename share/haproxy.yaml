@@ -24,8 +24,8 @@ includes:
 - base
 vars_templated:
   # "client:port [date] frontend backend/server " -- the head both formats
-  # share. The accept date carries milliseconds, which HTTPDATE does not, so
-  # it is matched as "anything but a closing bracket" rather than being parsed
+  # share. The accept date has no timezone, which HTTPDATE requires, so it is
+  # matched as "anything but a closing bracket" rather than being parsed
   # here; a consumer that wants it parsed has the string.
   #
   # A v4 client on a dual-stack listener is logged as "::ffff:192.0.2.5:49152";

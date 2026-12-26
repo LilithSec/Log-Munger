@@ -35,11 +35,12 @@ vars_templated:
   # "LOGIN ON tty1 BY root" / "LOGIN ON pts/0 BY neti FROM 203.0.113.7"
   LOGIN_ON_BY: 'LOGIN ON (?<login_tty>[% NOTSPACE %]) BY (?<login_user>[% USERNAME %])(?: FROM [% LOGIN_HOST %])?(?: [% GREEDYDATA %])?'
   # ---- FreeBSD login(1) ----
-  # A different set of messages from util-linux, not spellings of the ones
-  # above, so they are separate patterns rather than alternations. Each has an
-  # "ON <tty>" form and a "FROM <host>" form, the latter used when login was
-  # invoked with -h. login_from carries whichever was given; login_src_ip is
-  # also set when it parses as an address, so it can be geoip-enriched.
+  # A different set of messages from util-linux, not spellings of the ones above,
+  # so they are separate patterns rather than alternations. They name the tty
+  # with "ON <tty>", the host with "FROM <host>" when login was invoked with -h,
+  # or both. The tty goes in login_tty and the
+  # host in login_from, with login_src_ip also set when it parses as an address,
+  # so it can be geoip-enriched.
   # "ROOT LOGIN (root) ON ttyv0" / "ROOT LOGIN (root) ON ttyv0 FROM workstation"
   LOGIN_FBSD_ROOT: 'ROOT LOGIN \((?<login_user>[% USERNAME %])\) ON (?<login_tty>[% NOTSPACE %])(?: FROM (?<login_from>(?<login_src_ip>[% IP %])|[% HOSTNAME %]))?'
   # "login on ttyv0 as root"

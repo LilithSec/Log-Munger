@@ -258,7 +258,7 @@ vars_tests:
         result: 'WARNING[12124][C-00000001] Ext. s: "Rejecting unknown SIP connection from [2001:db8::1]:5060"'
     negative:
       - 'WARNING[1195][C-00000b43]: Ext. s:6 in @ from-sip-external: "Some other dialplan message"'
-# The peer, from either a security event or a failed request.
+# The peer, whichever pattern it came from.
 geoip:
   - asterisk_src_ip
 convert:

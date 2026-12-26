@@ -5,7 +5,7 @@
 # must match the whole MESSAGE) and first-match wins. Every capture is
 # namespaced with sudo_ .
 #
-# Two shapes are handled:
+# These shapes are handled:
 #   * the classic command line:
 #       <user> : TTY=... ; PWD=... ; USER=... ; COMMAND=...
 #     The "KEY=VALUE ; KEY=VALUE" blob is captured whole as sudo_kv and then
@@ -13,6 +13,10 @@
 #     file-level decompose, with SUDO_KV.
 #   * the pam_unix session line:
 #       pam_unix(sudo:session): session opened for user root(uid=0) by neti(uid=1000)
+#   * the refusals, which are the command line with a reason ahead of it:
+#       <user> : user NOT in sudoers ; TTY=... ; PWD=... ; USER=... ; COMMAND=...
+#   * a failed or impossible authentication: pam_unix's failure line, and sudo's
+#     own when it could not ask for a password
 includes:
 - base
 # Additional primitives used below that are not in base.yaml.
@@ -192,7 +196,7 @@ vars_tests:
         result: 'PWD='
     negative:
       - 'USER='
-# Coerce the session uids to integers.
+# Coerce the uids and the count of password attempts to integers.
 convert:
   sudo_target_uid: int
   sudo_by_uid: int

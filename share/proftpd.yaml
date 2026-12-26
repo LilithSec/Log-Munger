@@ -5,7 +5,7 @@
 # (each must match the whole MESSAGE) and first-match wins. Every capture is
 # namespaced with proftpd_ .
 #
-# Every ProFTPD message opens with the same head:
+# Every ProFTPD message about a session opens with the same head:
 #
 #   <server> (<client-name>[<client-address>]) - <what happened>
 #   <server> (<client-name>[<client-address>]): <what happened>

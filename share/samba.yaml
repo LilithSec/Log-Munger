@@ -5,7 +5,8 @@
 # are anchored (each must match the whole MESSAGE) and first-match wins. Every
 # capture is namespaced with samba_ .
 #
-# Samba indents most of its messages, so every pattern here opens with " *".
+# Samba indents most of its messages, so the patterns for them open with " *", or
+# with " +" where the indent is what marks the line as the text of a debug message.
 # The indent is a property of Samba's own log formatting rather than of the
 # message, and how much of it survives depends on what carried the line, so it
 # is stepped over rather than captured.

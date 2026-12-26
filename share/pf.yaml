@@ -18,10 +18,11 @@
 # endpoint reads as five dot-separated groups: "192.0.2.5.49152". The two are
 # split explicitly rather than with a host:port primitive.
 #
-# The endpoint pair is IPv4 only. tcpdump gives a v6 socket the same trailing
+# An endpoint with a port is IPv4 only. tcpdump gives a v6 socket the same trailing
 # ".port" on an address that already contains colons, and a regexp cannot
-# reliably tell where such an address ends. v6 lines fall through to PF_HEADER,
-# which still yields the rule, verdict, direction and interface.
+# reliably tell where such an address ends. v6 lines with ports fall through to
+# PF_HEADER, which still yields the rule, verdict, direction and interface. Those
+# without, such as ICMPv6, have both addresses taken like their v4 counterparts.
 includes:
 - base
 vars_templated:

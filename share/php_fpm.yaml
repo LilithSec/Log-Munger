@@ -31,7 +31,7 @@ vars_templated:
   # The process manager saying it is out of workers. Under load this is what
   # precedes the requests that never get answered.
   PHP_POOL_BUSY: '[% PHP_HEAD %]\[pool (?<php_pool>[^\]]*)\] seems busy (?<php_pool_advice>[% GREEDYDATA %])'
-  # "[pool www] script ''/srv/www/index.php'' (request: "GET /index.php")
+  # "[pool www] script '/srv/www/index.php' (request: "GET /index.php")
   #  executing too slow (5.123456 sec), logging"
   PHP_SLOW: '[% PHP_HEAD %]\[pool (?<php_pool>[^\]]*)\] script ''(?<php_script>[^'']*)''(?: \(request: "(?<php_request>[^"]*)"\))? executing too slow \((?<php_duration>[% NUMBER %]) sec\)(?:, (?<php_slow_action>[% GREEDYDATA %]))?'
   # "[pool www] child 1234 said into stderr: "PHP Fatal error: ...""

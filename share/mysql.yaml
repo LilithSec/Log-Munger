@@ -60,8 +60,8 @@ vars_templated:
   # Either of the above when there is no telling which peer is the real one. The
   # text is kept and no address is taken from it.
   MYSQL_UNTRUSTED: '[% MYSQL_PREFIX %](?<mysql_message>(?:Access denied for user|Aborted connection) .+)'
-  # "Host ''scanner.example.net'' is blocked because of many connection errors;
-  #  unblock with ''mysqladmin flush-hosts''"
+  # "Host 'scanner.example.net' is blocked because of many connection errors;
+  #  unblock with 'mysqladmin flush-hosts'"
   #
   # max_connect_errors tripped: the server has stopped answering that host
   # entirely.

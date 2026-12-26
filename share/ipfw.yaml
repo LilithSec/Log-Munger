@@ -10,9 +10,9 @@
 # and carry the protocol as "ICMP" with an optional ":type.code". IPv6
 # endpoints are bracketed literals ("[2001:db8::1]:1234").
 #
-# Patterns are anchored and first-match-wins. The ports-bearing TCP/UDP shape
-# is listed before the port-less ICMP shape so it cannot swallow ICMP lines.
-# Every capture is namespaced with ipfw_ .
+# Patterns are anchored and first-match-wins. The ports-bearing TCP/UDP shape and
+# the port-less ICMP one each name their protocols, so neither can take the
+# other's lines. Every capture is namespaced with ipfw_ .
 includes:
 - base
 vars_templated:

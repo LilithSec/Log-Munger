@@ -1,7 +1,8 @@
 ---
 # polkit (polkitd) authorization-decision log enrichment.
 #
-# Gates on the syslog PROGRAM field being "polkitd" or "polkit-agent-helper-1".
+# Gates on the syslog PROGRAM field being "polkitd", "polkit" or
+# "polkit-agent-helper-1".
 # Patterns are anchored (each must match the whole MESSAGE) and first-match
 # wins. Every capture is namespaced with polkit_ .
 #

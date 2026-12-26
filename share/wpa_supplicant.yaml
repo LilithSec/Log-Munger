@@ -29,11 +29,11 @@ vars_templated:
   # or an attacker caused, which is the difference between a roam and a
   # deauthentication.
   WPA_DISCONNECTED: '[% WPA_IFACE %]CTRL-EVENT-DISCONNECTED bssid=(?<wpa_bssid>[% MAC %]) reason=(?<wpa_reason_code>[% INT %])(?: locally_generated=(?<wpa_locally_generated>[01]))?(?: [% GREEDYDATA %])?'
-  # "wlan0: SME: Trying to authenticate with aa:bb:cc:dd:ee:ff (SSID=''home''
+  # "wlan0: SME: Trying to authenticate with aa:bb:cc:dd:ee:ff (SSID='home'
   #  freq=2412 MHz)"
-  # "wlan0: Trying to associate with aa:bb:cc:dd:ee:ff (SSID=''home'' freq=2412 MHz)"
+  # "wlan0: Trying to associate with aa:bb:cc:dd:ee:ff (SSID='home' freq=2412 MHz)"
   WPA_ASSOCIATING: '[% WPA_IFACE %](?:SME: )?Trying to (?<wpa_phase>authenticate|associate) with (?<wpa_bssid>[% MAC %])(?: \(SSID=''(?<wpa_ssid>.*)'' freq=(?<wpa_freq>[% INT %]) MHz\))?(?: [% GREEDYDATA %])?'
-  # "wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid=''home'' auth_failures=1
+  # "wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid='home' auth_failures=1
   #  duration=10 reason=WRONG_KEY"
   #
   # The clearest statement wpa_supplicant makes that a credential was refused.

@@ -1,7 +1,8 @@
 ---
 # rsyslog and syslog-ng internal-message enrichment.
 #
-# Gates on the syslog PROGRAM field being one of the two daemons. Patterns are
+# Gates on the syslog PROGRAM field being one of the two daemons, except for the
+# "message repeated" lines, which a second and gateless rule takes. Patterns are
 # anchored (each must match the whole MESSAGE) and first-match wins. Every
 # capture is namespaced with syslogd_ .
 #
@@ -33,7 +34,7 @@ vars_templated:
   #
   # The count, logged when the dropping stops.
   SYSLOGD_RATELIMIT_LOST: '(?<syslogd_module>[a-z]+): (?<syslogd_lost>[% INT %]) messages lost due to rate-limiting(?: [% GREEDYDATA %])?'
-  # "action ''action-3-builtin:omfwd'' suspended (module ''builtin:omfwd''),
+  # "action 'action-3-builtin:omfwd' suspended (module 'builtin:omfwd'),
   #  retry 0. There should be messages before this one giving the reason for
   #  suspension. [v8.2302.0 try https://www.rsyslog.com/e/2007 ]"
   #
@@ -41,14 +42,14 @@ vars_templated:
   # this is reaching the collector.
   SYSLOGD_ACTION_SUSPENDED: 'action ''(?<syslogd_action>[^'']*)'' (?<syslogd_action_state>suspended|resumed)(?: \(module ''(?<syslogd_module>[^'']*)''\))?(?:, retry (?<syslogd_retry>[% INT %]))?(?:[.] (?<syslogd_action_detail>[% GREEDYDATA %]))?'
   # syslog-ng's own statistics line:
-  #   Log statistics; processed=''src.internal(s_local#0)=123'',
-  #   stamp=''src.internal(s_local#0)=1626345600''
+  #   Log statistics; processed='src.internal(s_local#0)=123',
+  #   stamp='src.internal(s_local#0)=1626345600'
   #
   # The counters are one long quoted kv run, kept whole rather than split,
   # since the key names embed the source instance and are not a fixed set.
   SYSLOGD_STATS: 'Log statistics; (?<syslogd_stats>[% GREEDYDATA %])'
-  # "syslog-ng starting up; version=''4.0.1''"
-  # "syslog-ng shutting down; version=''4.0.1''"
+  # "syslog-ng starting up; version='4.0.1'"
+  # "syslog-ng shutting down; version='4.0.1'"
   SYSLOGD_LIFECYCLE: 'syslog-ng (?<syslogd_event>starting up|shutting down); (?<syslogd_kv>[% GREEDYDATA %])'
   # "message repeated 11 times: [ failed to send packet: Operation not permitted]"
   #

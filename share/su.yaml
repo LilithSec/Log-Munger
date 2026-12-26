@@ -1,5 +1,5 @@
 ---
-# util-linux su (switch-user) log enrichment.
+# su (switch-user) log enrichment, for util-linux and FreeBSD.
 #
 # Gates on the syslog PROGRAM field being "su". Patterns are anchored (each
 # must match the whole MESSAGE) and first-match wins. Every capture is

@@ -402,9 +402,10 @@ rules:
     tests:
       positive:
         # dnsmasq is three services sharing a process, and under journald it
-        # splits its output between dnsmasq, dnsmasq-dhcp and dnsmasq-tftp. The
-        # gate has to cover all three or every DHCP line on a systemd host is a
-        # miss, so each is named on the case that arrives under it.
+        # splits its output between dnsmasq, dnsmasq-dhcp and dnsmasq-tftp, with
+        # dnsmasq-script for the script it runs. The gate has to cover them all or
+        # every DHCP line on a systemd host is a miss, so the first three are each
+        # named on a case that arrives under them.
         - string: 'query[A] example.com from 192.0.2.5'
           program: 'dnsmasq'
           result:

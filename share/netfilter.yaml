@@ -109,7 +109,7 @@ decompose:
           nf_DPT: '22'
       # ICMP: no SPT/DPT, but TYPE/CODE/ID/SEQ. A duplicate key (ID appears twice)
       # keeps the first occurrence.
-      - input: 'IN=eth0 OUT= SRC=203.0.113.7 DST=192.0.2.1 LEN=84 TTL=54 ID=1234 PROTO=ICMP TYPE=8 CODE=0 SEQ=1'
+      - input: 'IN=eth0 OUT= SRC=203.0.113.7 DST=192.0.2.1 LEN=84 TTL=54 ID=1234 PROTO=ICMP TYPE=8 CODE=0 ID=7 SEQ=1'
         result:
           nf_IN: 'eth0'
           nf_OUT: ''

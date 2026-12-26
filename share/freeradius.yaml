@@ -46,8 +46,7 @@ vars_templated:
   # port this is a scan; on a working network it is a NAS someone forgot to
   # add.
   RADIUS_UNKNOWN_CLIENT: '[% RADIUS_REQUEST %]Ignoring request to (?<radius_socket>[% GREEDYDATA %]) from unknown client (?<radius_src_ip>[% IP %]) port (?<radius_src_port>[% INT %])(?: [% GREEDYDATA %])?'
-  # "Login incorrect: [neti] (from client wifi port 0)" without the reason,
-  # and everything else radiusd says.
+  # Everything else radiusd says.
   RADIUS_MESSAGE: '[% RADIUS_REQUEST %](?<radius_message>.+)'
 vars_tests:
   RADIUS_REQUEST:

@@ -42,11 +42,14 @@ vars_templated:
   # says so, which is worth telling apart from an ordinary expiry:
   #   ban of 192.0.2.7 expired while not running
   KUR_EXPIRED: 'ban of (?<kur_ip>[% IP %]) (?<kur_action>expired)(?: (?<kur_expire_note>while not running))?'
-  # A ban request Kur refused because the address would not parse, e.g.:
+  # A ban request that failed. Usually Kur refused it because the address would not
+  # parse, e.g.:
   #   ban of "not-an-ip" failed... does not appear to be a IPv4 or IPv6 IP
   #   cidr ban of "not-a-cidr" failed... does not appear to be a IPv4 or IPv6 CIDR
-  # kur_target is whatever was asked for and is deliberately not an IP -- if it
-  # had been one there would be no error.
+  # but a firewall backend that would not take a perfectly good address is logged
+  # the same way. So kur_target is whatever was asked for, address or not. It is
+  # kept apart from kur_ip so that a ban that failed is not taken for one that
+  # went in.
   KUR_BAN_FAILED: '(?:(?<kur_ban_kind>cidr) )?ban of "(?<kur_target>[^"]*)" failed\.\.\. (?<kur_error>[% GREEDYDATA %])'
   # A ban coming back off, e.g.:
   #   unbanned 192.0.2.7

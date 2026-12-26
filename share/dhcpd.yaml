@@ -1,12 +1,12 @@
 ---
 # ISC dhcpd (DHCP server) lease-transaction log enrichment.
 #
-# Gates on the syslog PROGRAM field being "dhcpd". Patterns are anchored
-# (each must match the whole MESSAGE) and first-match wins. Every capture
-# is namespaced with dhcp_ . A unified dhcp_type capture records the DHCP
-# message type (DHCPDISCOVER / DHCPOFFER / DHCPREQUEST / DHCPACK / DHCPNAK /
-# DHCPRELEASE / DHCPDECLINE). MAC addresses are the colon-separated hex
-# form covered by the base MAC / COMMONMAC primitive.
+# Gates on the syslog PROGRAM field being "dhcpd". Patterns are anchored (each
+# must match the whole MESSAGE) and first-match wins. Every capture is
+# namespaced with dhcp_ . A unified dhcp_type capture records the DHCP message
+# type (DHCPDISCOVER / DHCPOFFER / DHCPREQUEST / DHCPACK / DHCPNAK / DHCPRELEASE
+# / DHCPDECLINE / DHCPINFORM). MAC addresses are the colon-separated hex form
+# covered by the base MAC / COMMONMAC primitive.
 includes:
 - base
 vars_templated:

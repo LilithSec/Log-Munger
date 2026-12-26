@@ -1,16 +1,20 @@
 ---
 # cron / crond job execution and session log enrichment.
 #
-# Gates on the syslog PROGRAM field being "cron", "crond", "CRON" or
+# Gates on the syslog PROGRAM field being "cron", "crond", "CRON", "crontab" or
 # "anacron", optionally with a leading path, since FreeBSD cron logs under its
 # full "/usr/sbin/cron" argv[0] rather than a bare name. Patterns are anchored
 # (each must match the whole MESSAGE) and first-match wins. Every capture is
 # namespaced with cron_ .
 #
-# Three shapes are handled:
+# These shapes are handled:
 #   * the CMD line, "(user) CMD (command ...)"
 #   * the pam_unix session open and close lines
-#   * the informational lines, "(user) INFO|RELOAD|STARTUP|LIST (...)"
+#   * the informational lines, "(user) INFO|RELOAD|STARTUP|LIST|... (...)", which
+#     take in crontab(1) being used to change a table
+#   * job output that could not be mailed, "(user) MAIL (...)"
+#   * errors, from a job, the mailer, or a crontab that will not parse
+#   * anacron starting and finishing a job
 includes:
 - base
 vars_templated:
@@ -162,7 +166,7 @@ vars_tests:
         result: "anacron[1234]: Job `cron.weekly' terminated"
     negative:
       - '(root) CMD (/usr/bin/foo --flag)'
-# Coerce the session uids to integers.
+# Coerce the uids, pids, byte count, and exit status to integers.
 convert:
   cron_uid: int
   cron_by_uid: int

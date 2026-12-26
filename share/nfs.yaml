@@ -27,8 +27,8 @@ vars_templated:
   NFS_MOUNT_REFUSED: 'refused (?<nfs_request_kind>mount|unmount) request from (?<nfs_src_ip>[% IP %])(?::(?<nfs_src_port>[% INT %]))? for (?:(?<nfs_path>.+) \((?<nfs_export>[^()]*)\)|(?<nfs_path>.+?)): (?<nfs_refusal_reason>[% GREEDYDATA %])'
   # "export request from 192.0.2.5"
   #
-  # A client asking what is exported, before mounting anything. On an exposed
-  # server this is the enumeration step.
+  # A client asking what is exported, before mounting anything, or with "dump" what
+  # is mounted and by whom. On an exposed server this is the enumeration step.
   NFS_EXPORT_REQUEST: '(?<nfs_request_kind>export|dump) request from (?<nfs_src_ip>[% IP %])(?::(?<nfs_src_port>[% INT %]))?(?: [% GREEDYDATA %])?'
   # "Cannot export /export, possibly unsupported filesystem or fsid= required"
   NFS_EXPORT_ERROR: 'Cannot export (?<nfs_path>[^,]+), (?<nfs_export_error>[% GREEDYDATA %])'
@@ -121,8 +121,8 @@ rules:
           result:
             nfs_request_kind: 'export'
             nfs_src_ip: '192.0.2.5'
-        # the gate covers the whole NFS server side, not just mountd. Neither of
-        # these has a pattern of its own, so both land on the catch-all -- which
+        # the gate covers the whole NFS server side, not just mountd. None of the
+        # rest has a pattern of its own, so these land on the catch-all -- which
         # is the point: gated as they are, their lines are kept rather than
         # dropped, and only a test naming the program says so.
         - string: 'nfssvc: Function not implemented'

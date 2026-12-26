@@ -30,10 +30,10 @@ includes:
 - base
 # Additional primitives used below that are not in base.yaml.
 vars:
-  # The request token nslcd stamps on a line, without its angle brackets. The
-  # type is a map name and may carry a "/" ("group/member"); the argument is
-  # quoted for a string key and bare for a numeric one, and is absent entirely
-  # for a whole-map enumeration.
+  # The type half of the request token nslcd stamps on a line: "passwd" out of
+  # <passwd="neti">. It is a map name and may carry a "/" ("group/member"). The
+  # argument after it, which NSLCD_PREFIX takes, is quoted for a string key and
+  # bare for a numeric one, and is absent entirely for a whole-map enumeration.
   NSLCD_REQUEST_TYPE: '[a-z]+(?:/[a-z]+)?'
   # A distinguished name, matched only as far as the ": " that ends it. Values
   # in a DN may contain almost anything except the colon that separates the DN
@@ -80,8 +80,8 @@ vars_templated:
   # "version 0.9.12 starting" / "version 0.9.12 started" -- the startup banner,
   # which carries no session id.
   NSLCD_VERSION: 'version (?<nslcd_version>[% NOTSPACE %]) (?<nslcd_state>starting|started)(?: [% GREEDYDATA %])?'
-  # "accepting connections" / "caught signal SIGTERM (15), shutting down" and
-  # the rest of the lifecycle chatter.
+  # "caught signal SIGTERM (15), shutting down". The rest of the lifecycle chatter,
+  # such as "accepting connections", is left to NSLCD_MESSAGE.
   NSLCD_SIGNAL: 'caught signal (?<nslcd_signal_name>[% NOTSPACE %]) \((?<nslcd_signal>[% INT %])\)(?:, (?<nslcd_message>[% GREEDYDATA %]))?'
   # Anything else nslcd said. Matching anything is only safe because the rule
   # is gated on PROGRAM being nslcd. The prefix is still peeled off first, so

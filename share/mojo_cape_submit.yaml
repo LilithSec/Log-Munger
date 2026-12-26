@@ -42,9 +42,9 @@ vars_templated:
   CAPE_SUBMIT_PREFIX: '(?:(?<cape_submit_item>[% INT %]) : )?'
   # "0 : Started. Remote IP: 192.0.2.5  API key: "
   #
-  # The first line of a submission and the only one naming the sensor that made
-  # it. The API key is often empty, so the value is matched as a possibly-empty
-  # run of non-space rather than as a token.
+  # The first line of a submission and the only one with the address of the
+  # sensor that made it. The API key is often empty, so the value is matched as
+  # a possibly-empty run of non-space rather than as a token.
   CAPE_SUBMIT_STARTED: '[% CAPE_SUBMIT_PREFIX %]Started\. Remote IP: (?<cape_submit_src_ip>[% IP %])(?: +API key:\s*(?<cape_submit_api_key>[^\s]*))?'
   # "0 : SHA256: 88d47f55..." and the MD5 / SHA1 / SHA512 siblings.
   #

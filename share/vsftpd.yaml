@@ -21,14 +21,14 @@ vars_templated:
   # "Tue Jul 15 10:00:00 2026" -- vsftpd's own timestamp, present only in the
   # file log.
   VSFTPD_DATE: '[% DAY %] [% MONTH %] +[% MONTHDAY %] [% TIME %] [% YEAR %]'
-  # The "[pid 1234] [user] " head every logged event shares. The user is
-  # bracketed and absent on the events that happen before anyone has named an
-  # account, which is why CONNECT has a pattern of its own below.
   # The quoted client address. With listen_ipv6 on, a v4 client arrives on a
   # dual-stack socket and is logged as "::ffff:192.0.2.5"; the mapping prefix
   # is dropped so vsftpd_client_ip holds the plain address the geoip lookup
   # and every other rule file use.
   VSFTPD_CLIENT: 'Client "(?:::ffff:(?<vsftpd_client_ip>[% IPv4 %])|(?<vsftpd_client_ip>[% IP %]))"'
+  # The "[pid 1234] [user] " head every logged event shares. The user is
+  # bracketed and absent on the events that happen before anyone has named an
+  # account, which is why CONNECT has a pattern of its own below.
   VSFTPD_HEAD: '(?:[% VSFTPD_DATE %] )?(?:\[pid (?<vsftpd_pid>[% INT %])\] )?\[(?<vsftpd_user>[^\]]*)\] (?<vsftpd_result>OK|FAIL) '
   # "[pid 1234] [neti] OK DOWNLOAD: Client "192.0.2.5",
   #  "/home/neti/file.txt", 1234 bytes, 12.34Kbyte/sec"

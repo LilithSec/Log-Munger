@@ -1,9 +1,9 @@
 ---
 # named / BIND9 log enrichment.
 #
-# Gates on the syslog PROGRAM field being "named". Patterns are anchored (each
-# must match the whole MESSAGE) and first-match wins. Every capture is
-# namespaced with dns_ .
+# Gates on the syslog PROGRAM field being "named", or one of its variants such as
+# "named-pkcs11". Patterns are anchored (each must match the whole MESSAGE) and
+# first-match wins. Every capture is namespaced with dns_ .
 #
 # BIND query-log lines look like:
 #   client @0x7f8b1c0d5e00 192.0.2.5#54321 (example.com): query: example.com IN A +E(0)K (192.0.2.1)
@@ -36,7 +36,7 @@ vars_templated:
   # Query denied by an ACL, e.g.:
   #   client @0x7f 203.0.113.7#40000 (example.com): query (cache) 'example.com/A/IN' denied
   # The "@0x..." token and "(cache)"/"(recursion)" qualifier are optional, as is
-  # the "(view)" between the client address and the colon.
+  # the "(name)" between the client address and the colon.
   NAMED_QUERY_DENIED: '[% NAMED_CLIENT_HEAD %]query(?: \((?<dns_query_source>[% WORD %])\))? ''(?<dns_query_name>[% NOTSPACE %])/(?<dns_query_type>[% WORD %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
   # Zone transfer refused by allow-transfer, e.g.:
   #   client 192.0.2.9#56275 (example.com): zone transfer 'example.com/AXFR/IN' denied
@@ -49,11 +49,11 @@ vars_templated:
   #   client 192.0.2.9#5300 (example.com): update 'example.com/IN' denied
   #   client 192.0.2.9#5300 (example.com): update forwarding 'example.com/IN' denied
   NAMED_UPDATE_DENIED: '[% NAMED_CLIENT_HEAD %]update(?<dns_update_forwarding> forwarding)? ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' denied(?: [% GREEDYDATA %])?'
-  # Zone transfer start, e.g.:
+  # A zone transfer to a client starting, ending, or being put off, e.g.:
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR started
   #   client 192.0.2.9#5300 (example.com): transfer of 'example.com/IN': AXFR-style IXFR ended
   NAMED_XFR_CLIENT: '[% NAMED_CLIENT_HEAD %]transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'': (?<dns_xfr_type>(?:AXFR-style IXFR|AXFR|IXFR)) (?<dns_xfr_state>started|ended|deferred)(?: [% GREEDYDATA %])?'
-  # Outbound/failed zone transfer from a master, e.g.:
+  # How a zone transfer from a master went, e.g.:
   #   transfer of 'example.com/IN' from 192.0.2.2#53: failed while receiving responses: ...
   NAMED_XFR_FROM: 'transfer of ''(?<dns_zone_name>[% NOTSPACE %])/(?<dns_query_class>[% NAMED_CLASS %])'' from (?<dns_src_ip>[% IP %])#(?<dns_src_port>[% INT %]): (?<dns_xfr_result>[% GREEDYDATA %])'
   # Zone load, e.g.:

@@ -199,9 +199,9 @@ vars_tests:
 # the outside party on an inbound block and the inside host on an outbound one,
 # and the log does not say which.
 #
-# sw_msg_ip is deliberately absent. When it is set it is also what fed
-# sw_offender_ip, so looking it up again would duplicate the answer under a
-# second name.
+# sw_msg_ip is deliberately absent. Where it matters, on an event with no src=, it
+# is also what fed sw_offender_ip, so looking it up again would duplicate the
+# answer under a second name.
 geoip:
   - sw_offender_ip
   - sw_src_ip

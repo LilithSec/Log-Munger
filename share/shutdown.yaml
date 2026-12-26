@@ -1,5 +1,5 @@
 ---
-# shutdown(8) / reboot(8) / halt(8) log enrichment.
+# shutdown(8) / reboot(8) / halt(8) / poweroff(8) log enrichment.
 #
 # Gates on the syslog PROGRAM field being one of those binaries. Patterns are
 # anchored (each must match the whole MESSAGE) and first-match wins. Every
@@ -56,8 +56,6 @@ rules:
     field: MESSAGE
     anchored: true
     patterns:
-      # the colon-bearing form first; without it SHUTDOWN_DONE would claim the
-      # action and user and leave the message behind
       - SHUTDOWN_BY
       - SHUTDOWN_DONE
     tests:

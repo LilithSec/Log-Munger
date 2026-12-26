@@ -218,11 +218,12 @@ vars_templated:
   # follows in parentheses: "842C71C5ADD: removed (canceled)".
   POSTFIX_REMOVED: |
     (?<postfix_queueid>[% POSTFIX_QUEUEID %]): removed( \((?<postfix_removed_reason>[% GREEDYDATA %])\))?
-  # The two forms a relay is logged in: "host[addr]:port" for a network peer and
-  # a bare service name such as "local" or "virtual" for an internal transport.
+  # The forms a relay is logged in: "host[addr]:port" for a network peer,
+  # "host[private/dovecot-lmtp]" for a local socket, and a bare service name such as
+  # "local" or "virtual" for an internal transport.
   #
-  # The whole thing is wrapped in a non-capturing group because every user of it
-  # embeds it mid-pattern. Without the wrapper the top-level alternation binds to
+  # The whole thing is wrapped in a non-capturing group because most users of it
+  # embed it mid-pattern. Without the wrapper the top-level alternation binds to
   # the entire surrounding regexp instead of to this primitive, so "connect to
   # mx.example.com[192.0.2.5]:25: Connection refused" would match only as far as
   # the port and then fail the anchor.
@@ -1291,7 +1292,7 @@ rules:
   # its own -- everything they log goes through the same msg_syslog() as the
   # daemons and comes out as "warning:" / "fatal:" / "info:" -- so they share
   # one rule rather than getting one apiece. postdrop and postsuper are absent
-  # because they do have message formats of their own and are handled above.
+  # because each has a rule of its own.
   - name: postfix_utility
     gate:
       - field: PROGRAM

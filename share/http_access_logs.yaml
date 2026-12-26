@@ -228,8 +228,8 @@ rules:
     geoip:
       - http_clientip
     patterns:
-      # The vhost-prefixed forms go first. Anchoring already keeps them apart
-      # from the bare ones, but the more specific shape gets first refusal.
+      # Each vhost-prefixed form goes ahead of its bare one. Anchoring already
+      # keeps them apart, but the more specific shape gets first refusal.
       - HTTPD_VHOST_COMBINEDLOG
       - HTTPD_COMBINEDLOG
       - HTTPD_VHOST_COMMONLOG

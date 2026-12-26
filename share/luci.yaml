@@ -23,8 +23,8 @@ vars_templated:
   # "luci: accepted login on /admin/system/package-manager for root from 192.0.2.5"
   # "[info] luci: failed login on / for root from 203.0.113.7"
   #
-  # uhttpd prefixes a syslog level in brackets and the ucode dispatcher does
-  # not, so the level is optional.
+  # Some of what logs these prefixes a syslog level in brackets and some does not,
+  # so the level is optional.
   #
   # The user is whatever was typed into the login form, spaces and all, so it is
   # taken as it comes. The address ends the line, so the last " from " is LuCI's.

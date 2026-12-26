@@ -8,8 +8,8 @@
 includes:
 - base
 vars_templated:
-  # The authentication methods sshd names in its Accepted / Failed / Postponed /
-  # Partial lines, shared so the four stay in step.
+  # The authentication methods sshd names in its Accepted / Failed / Postponed
+  # lines, shared so the three stay in step.
   #
   # "none" and "keyboard-interactive/pam" both have to be here. A scan opens
   # with a "none" probe to find out which methods a host will offer, so
@@ -40,16 +40,14 @@ vars_templated:
   #
   #   Failed password for invalid user x from 192.0.2.1 port 1 ssh2 from 203.0.113.7 port 40000 ssh2
   #
-  # and anything that takes the first " from <ip>" bans or geolocates an
-  # address the client picked. So this is greedy rather than \S*: every
-  # pattern using it follows it with a fixed " from <ip>" or " <ip> port"
-  # anchor, and a greedy match backtracks to the LAST one, which is the part
-  # sshd wrote after the name.
+  # and anything that takes the first " from <ip>" bans or geolocates an address
+  # the client picked. So this is greedy rather than \S*: every pattern using it
+  # follows it with a fixed " from <ip>" or " <ip>" anchor, and a greedy match
+  # backtracks to the LAST one, which is the part sshd wrote after the name.
   #
-  # Used only where sshd has already said the account is invalid or illegal,
-  # or where a failed attempt reports what the client sent. The patterns for a
-  # successful auth keep USERNAME, because there the name is an account that
-  # exists.
+  # Used wherever the line can be about a client that never authenticated, so the
+  # name is only what it sent. The Accepted patterns keep USERNAME, because there
+  # the name is an account that exists.
   SSH_ANY_USERNAME: '.*'
   # Accepted publickey/password/keyboard-interactive. For publickey OpenSSH
   # appends the key type + fingerprint ("ssh2: RSA SHA256:..."). The type is
@@ -147,8 +145,8 @@ vars_templated:
   # call rather than being part of the message, and a relay or a reformatter
   # in front of the file being read can have taken it off.
   SSH_TIMEOUT: '(?:fatal: )?Timeout before authentication for (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: [% GREEDYDATA %])?'
-  # The older wording of the same event, which names both ends and the pid
-  # rather than the peer's port:
+  # Another wording of the same event, which names both ends and the pid rather
+  # than the peer's port:
   #
   #   Timeout before authentication for connection from 203.0.113.7 to 198.51.100.1, pid = 12345
   SSH_TIMEOUT_CONN: '(?:fatal: )?Timeout before authentication for connection from (?<ssh_src_ip>[% IP %]) to (?<ssh_dst_ip>[% IP %])(?:, pid = (?<ssh_conn_pid>[% INT %]))?(?: [% GREEDYDATA %])?'
@@ -211,7 +209,7 @@ vars_templated:
   SSH_NO_NEGOTIATE: '(?:fatal: )?Unable to negotiate with (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_negotiate_error>.*?)(?:\. Their offer: (?<ssh_peer_offer>[% GREEDYDATA %]))?'
   # "banner exchange: Connection from 203.0.113.7 port 44444: invalid format"
   SSH_BANNER_EXCHANGE: 'banner exchange: Connection from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %]): (?<ssh_banner_error>[% GREEDYDATA %])'
-  # "Bad protocol version identification ''GET / HTTP/1.1'' from 203.0.113.7 port 44444"
+  # "Bad protocol version identification 'GET / HTTP/1.1' from 203.0.113.7 port 44444"
   #
   # A web crawler, a TLS probe or a mistargeted health check landing on port
   # 22. The identifier is captured verbatim, since what was sent is the line's
@@ -223,9 +221,8 @@ vars_templated:
   SSH_BAD_PROTOCOL: 'Bad protocol version identification ''(?<ssh_bad_protocol>.*)'' from (?<ssh_src_ip>[% IP %])(?: port (?<ssh_src_port>[% INT %]))?(?: [% GREEDYDATA %])?'
   # "Connection from 203.0.113.7 port 44444 on 192.0.2.1 port 22"
   #
-  # Only logged at LogLevel VERBOSE, which is also the level that produces the
-  # kex and banner failures above. This is the line saying which peer those
-  # belonged to.
+  # Only logged at LogLevel VERBOSE. This is the line saying which peer the lines
+  # that name none, some of the kex failures above among them, belonged to.
   SSH_CONN_FROM: 'Connection from (?<ssh_src_ip>[% IP %]) port (?<ssh_src_port>[% INT %])(?: on (?<ssh_dst_ip>[% IP %]) port (?<ssh_dst_port>[% INT %]))?(?: [% GREEDYDATA %])?'
   # "error: PAM: Authentication failure for root from 203.0.113.7"
   # "error: PAM: Authentication failure for illegal user admin from mail.example.net"
@@ -257,9 +254,10 @@ vars_templated:
   #   error: send_rexec_state: ssh_msg_send failed
   #   error: Fssh_ssh_msg_send: write: Broken pipe
   #
-  # Kept last of the error patterns because it matches the shape of most of
-  # them. The Fssh_ prefix is stripped for the same reason as in SSH_KEX_ERROR,
-  # so a FreeBSD host and a Linux host name the same function identically.
+  # Kept after every error pattern but SSH_ERROR_MESSAGE because it matches the
+  # shape of most of them. The Fssh_ prefix is stripped for the same reason as
+  # in SSH_KEX_ERROR, so a FreeBSD host and a Linux host name the same function
+  # identically.
   SSH_ERROR: '(?<ssh_level>error|fatal): (?:Fssh_)?(?<ssh_function>[% NOTSPACE_NO_COLON %]): (?<ssh_error>.*?)(?: \[(?<ssh_preauth>preauth)\])?'
   # Whatever else sshd raised through error() or fatal() with no function
   # name in front, e.g.
@@ -739,8 +737,6 @@ rules:
       - SSH_REVERSE_MAP
       - SSH_REVERSE_MAP_FAILED
       - SSH_NO_IDENT
-      # the "connection from X to Y" wording before the "<ip> port <port>" one,
-      # which would otherwise not reach it
       - SSH_TIMEOUT_CONN
       - SSH_TIMEOUT
       - SSH_DROP_CONNECTION
@@ -759,8 +755,8 @@ rules:
       - SSH_DISPATCH_FATAL
       - SSH_ROOT_REFUSED
       - SSH_TCPWRAP_REFUSED
-      # after every other "error: ..." / "fatal: ..." pattern, because it
-      # matches the shape of most of them
+      # after every other "error: ..." / "fatal: ..." pattern, because these two
+      # match the shape of most of them
       - SSH_ERROR
       - SSH_ERROR_MESSAGE
       # last of the connection patterns: "Connection from <ip> port <port>" is
@@ -892,7 +888,7 @@ rules:
           result:
             ssh_src_ip: '203.0.113.7'
             ssh_src_port: '44444'
-        # the older wording, which names both ends and the pid
+        # the other wording, which names both ends and the pid
         - string: 'Timeout before authentication for connection from 203.0.113.7 to 198.51.100.1, pid = 12345'
           numeric:
             - ssh_conn_pid
