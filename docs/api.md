@@ -30,7 +30,8 @@ construction rather than silently matching nothing later on.
 ### `load`
 
 Load an additional rule file and rebuild the processor. Rules from files loaded later are
-tried after rules from files loaded earlier, so load order is match priority.
+tried after rules from files loaded earlier, so load order is match priority. Dies if the
+file will not load or compile, in which case the munger is left as it was.
 
 ```perl
 $munger->load( file => 'sshd' );   # 'file' is required

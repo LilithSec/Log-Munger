@@ -1,6 +1,6 @@
 package Log::Munger::LogProcessor;
 
-use 5.006;
+use 5.010;
 use strict;
 use warnings;
 use Scalar::Util                qw(looks_like_number);
@@ -8,9 +8,9 @@ use JSON                        ();
 use Log::Munger::RuleFileParser ();
 use Log::Munger::RulesUsable    ();
 
-# the "json" decompose type decodes with JSON::decode_json (utf8-on, and backed
-# by JSON::XS when installed via the JSON front end) so it handles a raw-bytes
-# MESSAGE without a separate decode step.
+# the "json" decompose type goes through the JSON front end, which is backed by
+# JSON::XS when that is installed. It takes a MESSAGE that is still raw UTF-8 bytes
+# as well as one that has already been decoded to characters.
 
 =head1 NAME
 
@@ -448,9 +448,10 @@ sub _geoip_enrich {
 #                  whose value is not valid JSON, or is JSON for a bare scalar,
 #                  is left untouched.
 #
-# Every entry may set remove: true to drop the source field afterwards. An
-# entry may also carry a tests: [ { input, result }, ... ] list, which
-# Log::Munger::RulesTest runs in isolation; the tests key is ignored here.
+# Every entry may set remove: true to drop the source field afterwards. It is
+# kept if the entry got nothing out of it. An entry may also carry a
+# tests: [ { input, result }, ... ] list, which Log::Munger::RulesTest runs in
+# isolation; the tests key is ignored here.
 #
 # Args:
 #
@@ -537,6 +538,11 @@ sub _compile_decompose {
 # Applies a rule's compiled decompose entries to the captures hash, in order,
 # so a later entry can break down a field produced by an earlier one.
 #
+# An entry with remove set drops its source field, but only if it got something
+# out of it: a kv pair, a pattern match, or a JSON value. Otherwise the source is
+# the only copy of the text and is kept. A source that is empty or only
+# whitespace has nothing to lose and is dropped regardless.
+#
 # Args:
 #
 #     - $rule :: The compiled rule, read for its decompose list.
@@ -556,6 +562,9 @@ sub _decompose {
 		my $value = $captures->{ $d->{'field'} };
 		next if ( !defined($value) || ref($value) ne '' );
 
+		# set once the entry has got something out of the field
+		my $extracted = 0;
+
 		if ( $d->{'type'} eq 'kv' ) {
 			if ( $d->{'quoted'} ) {
 				# quote-aware: a value may be "double" or 'single' quoted (quotes
@@ -567,6 +576,7 @@ sub _decompose {
 					my $key = $1;
 					my $val = defined($2) ? $2 : ( defined($3) ? $3 : $4 );
 					$self->_store_kv_pair( $d, $captures, $key, $val );
+					$extracted = 1;
 				}
 			} else {
 				my $fs = quotemeta( $d->{'field_split'} );
@@ -577,11 +587,13 @@ sub _decompose {
 					my $key = substr( $token, 0, $idx );
 					my $val = substr( $token, $idx + length( $d->{'value_split'} ) );
 					$self->_store_kv_pair( $d, $captures, $key, $val );
+					$extracted = 1;
 				}
 			} ## end else [ if ( $d->{'quoted'} ) ]
 		} elsif ( $d->{'type'} eq 'pattern' ) {
 			if ( $value =~ $d->{'regexp'} ) {
 				my %sub = %+;
+				$extracted = 1;
 				foreach my $key ( keys(%sub) ) {
 					next if ( exists( $captures->{$key} ) );
 					$captures->{$key} = $sub{$key};
@@ -590,9 +602,15 @@ sub _decompose {
 		} elsif ( $d->{'type'} eq 'json' ) {
 			my $decoded;
 			eval { $decoded = JSON::decode_json($value); };
+			if ($@) {
+				# decode_json wants UTF-8 bytes and dies on anything non-ASCII in a
+				# value that is already characters, which is what a record that
+				# itself came out of JSON holds. So try it as characters
+				eval { $decoded = JSON->new->decode($value); };
+			}
 			# a value that is not valid JSON (or decodes to a bare scalar) is left
 			# untouched -- skip this entry entirely so the raw field survives
-			next if ( $@ || !defined($decoded) || ref($decoded) eq '' );
+			next if ( !defined($decoded) || ref($decoded) eq '' );
 			if ( $d->{'nested'} ) {
 				my $key = $d->{'prefix'};
 				if ( $key ne '' ) {
@@ -606,13 +624,16 @@ sub _decompose {
 					$captures->{$key} = $decoded;
 					next;
 				}
-				$captures->{$key} = $decoded if ( !exists( $captures->{$key} ) );
+				if ( !exists( $captures->{$key} ) ) {
+					$captures->{$key} = $decoded;
+					$extracted = 1;
+				}
 			} else {
-				$self->_json_flatten( $decoded, '', $d->{'separator'}, $d->{'prefix'}, $captures );
+				$extracted = $self->_json_flatten( $decoded, '', $d->{'separator'}, $d->{'prefix'}, $captures );
 			}
 		} ## end elsif ( $d->{'type'} eq 'json' )
 
-		if ( $d->{'remove'} ) {
+		if ( $d->{'remove'} && ( $extracted || $value !~ /\S/ ) ) {
 			delete $captures->{ $d->{'field'} };
 		}
 	} ## end foreach my $d ( @{ $rule->{'decompose'} } )
@@ -675,9 +696,12 @@ sub _store_kv_pair {
 #     - $captures :: Hash ref the produced fields land in. Modified in place;
 #         an already-present capture is never clobbered.
 #
-# Returns nothing. Never dies.
+# Returns the number of leaves that had a value and a key to store it under,
+# including any not stored for being already captured. 0 means nothing usable was
+# in there. Never dies.
 #
-#     $self->_json_flatten( $decoded, '', '_', 'mongo_', \%captures );
+#     my $leaves = $self->_json_flatten( $decoded, '', '_', 'mongo_', \%captures );
+#     # { "a": 1, "b": { "c": 2, "d": null } } returns 2
 sub _json_flatten {
 	my ( $self, $data, $path, $sep, $prefix, $captures ) = @_;
 
@@ -687,36 +711,39 @@ sub _json_flatten {
 		if ( scalar(@keys) == 1 && $keys[0] =~ /\A\$/ ) {
 			return $self->_json_flatten( $data->{ $keys[0] }, $path, $sep, $prefix, $captures );
 		}
+		my $leaves = 0;
 		foreach my $key ( keys( %{$data} ) ) {
 			my $child = ( $path eq '' ) ? $key : $path . $sep . $key;
-			$self->_json_flatten( $data->{$key}, $child, $sep, $prefix, $captures );
+			$leaves += $self->_json_flatten( $data->{$key}, $child, $sep, $prefix, $captures );
 		}
-		return;
+		return $leaves;
 	} ## end if ( ref($data) eq 'HASH' )
 	if ( ref($data) eq 'ARRAY' ) {
-		my $index = 0;
+		my $leaves = 0;
+		my $index  = 0;
 		foreach my $element ( @{$data} ) {
 			my $child = ( $path eq '' ) ? $index : $path . $sep . $index;
-			$self->_json_flatten( $element, $child, $sep, $prefix, $captures );
+			$leaves += $self->_json_flatten( $element, $child, $sep, $prefix, $captures );
 			$index++;
 		}
-		return;
-	}
+		return $leaves;
+	} ## end if ( ref($data) eq 'ARRAY' )
 
 	# leaf
-	return if ( !defined($data) );    # skip JSON null
-	if ( JSON::is_bool($data) ) {     # backend-agnostic (JSON::XS or JSON::PP boolean)
+	return 0 if ( !defined($data) );    # skip JSON null
+	if ( JSON::is_bool($data) ) {       # backend-agnostic (JSON::XS or JSON::PP boolean)
 		$data = $data ? 1 : 0;
 	} elsif ( ref($data) ) {
-		$data = "$data";              # any other blessed leaf: stringify defensively
+		$data = "$data";                # any other blessed leaf: stringify defensively
 	}
-	return if ( $path eq '' );        # a top-level bare scalar has no key to store under
+	return 0 if ( $path eq '' );        # a top-level bare scalar has no key to store under
 
 	my $key = $prefix . $path;
-	return if ( exists( $captures->{$key} ) );    # do not clobber an existing capture
-	$captures->{$key} = $data;
+	if ( !exists( $captures->{$key} ) ) {    # do not clobber an existing capture
+		$captures->{$key} = $data;
+	}
 
-	return;
+	return 1;
 } ## end sub _json_flatten
 
 # Validates a convert: map (field => type) and returns a normalized copy.
@@ -779,9 +806,9 @@ sub _compile_convert {
 #
 #     - $captures :: Hash ref of the captured fields. Modified in place. A
 #         field that is not present is left untouched, as is a numeric
-#         conversion of something that does not look like a number, a mac
-#         conversion of something that is not twelve hex digits, and a hex
-#         conversion of something that is not whole hex bytes.
+#         conversion of something that does not look like a number or is not a
+#         finite one, a mac conversion of something that is not twelve hex
+#         digits, and a hex conversion of something that is not whole hex bytes.
 #
 # Returns nothing. Never dies.
 #
@@ -818,10 +845,16 @@ sub _convert {
 
 		next if ( !looks_like_number($value) );
 
+		# "nan", "inf", and anything too big for a float, such as "1e400", look like
+		# numbers but have no JSON form, so they are left as strings. Taking one of
+		# those from itself gives nan, where any other number gives 0
+		my $number = $value + 0;
+		next if ( $number - $number != 0 );
+
 		if ( $type eq 'int' ) {
-			$captures->{$field} = int( $value + 0 );
+			$captures->{$field} = int($number);
 		} else {
-			$captures->{$field} = $value + 0;
+			$captures->{$field} = $number;
 		}
 	} ## end foreach my $field ( keys( %{ $rule->{'convert'}...}))
 

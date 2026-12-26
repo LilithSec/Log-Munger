@@ -37,8 +37,8 @@ name ──WhichRuleFile──► path ──read_file──► YAML text ──
 Key points:
 
 - Includes are merged first :: The current file wins on a conflict, so a consumer can
-  override a base primitive, and an earlier include wins over a later one. Includes are
-  de-duplicated.
+  override a base primitive, and an earlier include wins over a later one. That holds
+  whether either side is plain or templated. Includes are de-duplicated.
 - Templating order matters :: `vars_templated` entries reference each other, so
   `RulesTemplateOrder` works out a dependency order via `Algorithm::Dependency::Ordered`
   and a var is resolved only once everything it references already is. See the order with

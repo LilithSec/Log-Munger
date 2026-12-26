@@ -26,6 +26,12 @@ The file-level `geoip` / `decompose` / `convert` act as **defaults**: a rule use
 only if it does not carry its own equivalent key. A rule-level `geoip`/`decompose`/`convert`
 replaces (does not merge with) the file-level default for that rule.
 
+A var is overridden whole. Defining a name under either `vars` or `vars_templated` replaces
+an include's definition of it, whichever of the two the include used, and a `vars_tests`
+entry replaces the include's entry of the same name. An overridden var with no `vars_tests`
+entry of its own is still held to the include's. The lists, which are `rules`, `geoip`, and
+`decompose`, are not overridden. An include's entries are added after the file's own.
+
 ## `vars` and `vars_templated`
 
 `vars` are plain regexp strings. A value may also be a YAML list, in which case the items
@@ -39,7 +45,8 @@ vars:
 ```
 
 `vars_templated` values are run through [Template Toolkit](https://metacpan.org/pod/Template),
-so they can reference any other var as `[% NAME %]`:
+so they can reference any other var as `[% NAME %]`. A reference to a name that is not
+defined anywhere is a load error:
 
 ```yaml
 vars_templated:
@@ -151,6 +158,11 @@ json decompose with no prefix.
 
 `decompose:` is an ordered list of entries, each breaking one captured `field` into more
 fields. Because it is ordered, a later entry can operate on fields an earlier one produced.
+
+`remove: true` deletes the source field afterwards, but only if the entry got something out
+of it. A blob with no pairs in it, or one the pattern does not match, is kept, since it is
+the only copy of that text. A source that is empty or only whitespace is deleted regardless.
+
 Three `type`s:
 
 **`type: kv`** — split a `k=v k=v` blob.
@@ -162,7 +174,7 @@ Three `type`s:
 | `prefix`      | `''`          | Prepended to each produced key name.                                                                                   |
 | `trim`        | *(none)*      | Characters stripped from each end of a value.                                                                          |
 | `quoted`      | `false`       | Quote-aware mode: a value may be `"double"` or `'single'` quoted (quotes stripped, the separator allowed inside them). |
-| `remove`      | `false`       | Delete the source field afterwards.                                                                                    |
+| `remove`      | `false`       | Delete the source field afterwards, if any pairs were found.                                                           |
 
 ```yaml
 decompose:
@@ -181,7 +193,7 @@ and merge its named captures.
 | Option    | Meaning                                                |
 |-----------|--------------------------------------------------------|
 | `pattern` | A var name or inline regexp; applied as `\A(?:...)\z`. |
-| `remove`  | Delete the source field afterwards.                    |
+| `remove`  | Delete the source field afterwards, if it matched.     |
 
 ```yaml
 decompose:
@@ -200,7 +212,7 @@ document into `MESSAGE`. MongoDB is the bundled example.
 | `prefix`    | `''`    | Prepended to each produced key name.                                      |
 | `separator` | `'_'`   | Joins the path segments of a nested key.                                  |
 | `nested`    | `false` | Store the decoded structure whole under one key instead of flattening it. |
-| `remove`    | `false` | Delete the source field afterwards.                                       |
+| `remove`    | `false` | Delete the source field afterwards, if any values were found.             |
 
 By default the decoded structure is flattened, so each leaf becomes
 `prefix + path` with the path segments joined by `separator`. Object keys and array
@@ -298,8 +310,9 @@ of hex digits is decoded, anything else is passed through. Capture only what is 
 encoded: `cafe` is valid hex and a plain word both, and the convert can not tell which.
 
 A field that was not captured is left alone, as is a numeric conversion of something that
-does not look like a number. `convert` runs last, so GeoIP still sees the original string
-form of an address.
+does not look like a number. `nan`, `inf`, and numbers too big for a float are left as
+strings too, since JSON has no way to write them. `convert` runs last, so GeoIP still sees
+the original string form of an address.
 
 ```yaml
 convert:
@@ -316,7 +329,8 @@ Both are exercised by `log_munger test_all` (and `Log::Munger::RulesTest`).
 `vars_tests` validate a single primitive. Each entry has a `test_template` (a small regexp
 with a `TEST` capture and a `[% TEST_VAR %]` slot the var is spliced into), a `positive`
 list of `{ string, result }` cases (the string must match and `TEST` must equal `result`),
-and a `negative` list of strings that must **not** match.
+and a `negative` list of strings that must **not** match. The `negative` list may be empty,
+as `[]`, for a var that matches anything.
 
 ```yaml
 vars_tests:
@@ -331,7 +345,9 @@ vars_tests:
 
 Rule `tests` validate a rule's patterns: each `positive` string must match one of the
 rule's patterns and its raw named captures must equal `result`; each `negative` string must
-match none of them. The captures are compared before enrichment with `decompose`, `geoip`,
+match none of them. An empty list of either is reported as a warning.
+
+The captures are compared before enrichment with `decompose`, `geoip`,
 and `convert` are not being applied here. Those are covered separately: each `decompose`
 entry has its own `tests`, and the `numeric` and `enriched` keys described below put
 `convert` and `decompose` under test as the rule uses them; `geoip` needs a database and

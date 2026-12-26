@@ -69,7 +69,8 @@ log_munger explain -r postfix -s '{"PROGRAM":"postfix/smtpd","MESSAGE":"connect 
 Reads one record per line from stdin (NDJSON, or raw log lines with `--raw`), runs each
 through the rules, and emits NDJSON. Extracted fields are nested under a key (default
 `enriched`) or merged in with `--flat`. Unmatched records pass through unchanged unless
-`--drop-unmatched` is given. A non-JSON input line is warned about and passed through.
+`--drop-unmatched` is given. A non-JSON input line is warned about and passed through. Each
+record is written out as soon as it is done, so it works on the end of a `tail -f`.
 
 | Option | Meaning |
 |--------|---------|
@@ -177,7 +178,7 @@ from, which is what to look at when a var is not resolving.
 
 Runs [`Log::Munger::RulesTest`](api.md#logmungerrulestest) over one rule file and dumps
 the whole result as YAML: a fatal load error if it would not load, then every error and
-warning found.
+warning found. Exits non-zero if the file has errors or fails to load.
 
 | Option | Meaning |
 |--------|---------|

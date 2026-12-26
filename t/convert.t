@@ -70,6 +70,15 @@ ok( !exists( $r->{'blob'} ), 'kv source removed' );
 is( $r->{'b_x'}, 5, 'decomposed field coerced to int' );
 ok( looks_like_number( $r->{'b_x'} ), 'decomposed field is numeric' );
 
+# these look like numbers, but there is no JSON for what they would become
+foreach my $type ( 'int', 'float' ) {
+	foreach my $not_finite ( 'nan', 'inf', '-inf', 'Infinity', '1e400' ) {
+		my %number_captures = ( 'n' => $not_finite );
+		Log::Munger::LogProcessor->_convert( { 'convert' => { 'n' => $type } }, \%number_captures );
+		is( $number_captures{'n'}, $not_finite, "$type leaves \"$not_finite\" a string" );
+	}
+}
+
 # case folding: lc/uc normalize a captured token whose case varies between the
 # sources that produce it (SELinux "denied" vs AppArmor "DENIED")
 is( $r->{'verdict'}, 'denied', 'lc folds the captured value down' );

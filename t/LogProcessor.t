@@ -184,6 +184,20 @@ $r = $pm->process_item(
 is( $r, undef, 'anchored rule rejects a message with trailing garbage' );
 
 #
+# a load that fails must not break the munger it was called on
+#
+{
+	require Log::Munger;
+	my $munger = Log::Munger->new( 'rules' => ['postfix'] );
+	eval { $munger->load( 'file' => 'no_such_rule_file_xyz' ); };
+	like( $@, qr/no_such_rule_file_xyz/, 'load: a missing file dies naming it' );
+	my %removed = ( 'program' => 'postfix/qmgr', 'message' => 'ABCDEF123456: removed' );
+	ok( defined( $munger->process_item(%removed) ), 'load: the rules already loaded still match after a failed load' );
+	eval { $munger->load( 'file' => 'sshd' ); };
+	is( $@, '', 'load: a good file still loads after a failed one' );
+}
+
+#
 # message/program/priority/facility convenience args: a caller with the syslog
 # fields split out (e.g. baphomet) can pass them directly instead of building
 # the record hash. These assemble the same { PROGRAM => ..., MESSAGE => ... }.

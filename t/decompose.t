@@ -160,6 +160,41 @@ ok( !exists( $j->{'mongo_json'} ), 'json: source blob removed' );
 my $jbad = $jm->process_item( 'item' => { PROGRAM => 'mongod', MESSAGE => '{this is not json}' } );
 is( $jbad->{'mongo_json'}, '{this is not json}', 'json: invalid JSON leaves the raw field in place' );
 
+# the blob may be characters, as when the record itself was decoded from JSON, or
+# still the raw UTF-8 bytes. Both have to come out as the same characters
+foreach my $text ( "caf\x{e9}", "\x{65e5}\x{672c}" ) {
+	my $characters = '{"msg":"' . $text . '"}';
+	my $bytes      = $characters;
+	utf8::encode($bytes);
+	is( $jm->process_item( 'item' => { PROGRAM => 'mongod', MESSAGE => $characters } )->{'mongo_msg'},
+		$text, 'json: non-ASCII already decoded to characters' );
+	is( $jm->process_item( 'item' => { PROGRAM => 'mongod', MESSAGE => $bytes } )->{'mongo_msg'},
+		$text, 'json: non-ASCII as raw UTF-8 bytes' );
+}
+
+#
+# remove only drops a source something came out of
+#
+foreach my $case (
+	[ 'kv with pairs',                { 'type' => 'kv' },                     'a=1',             { 'a' => '1' } ],
+	[ 'kv with no pairs',             { 'type' => 'kv' },                     'just words',      { 'src' => 'just words' } ],
+	[ 'quoted kv with no pairs',      { 'type' => 'kv', 'quoted' => 1 },      'just words',      { 'src' => 'just words' } ],
+	[ 'kv on an empty source',        { 'type' => 'kv' },                     '',                {} ],
+	[ 'pattern that matches',         { 'type' => 'pattern', 'pattern' => '(?<n>[0-9]+)' }, '12', { 'n' => '12' } ],
+	[ 'pattern that does not match',  { 'type' => 'pattern', 'pattern' => '(?<n>[0-9]+)' }, 'ab', { 'src' => 'ab' } ],
+	[ 'json with values',             { 'type' => 'json' },                   '{"a":{"b":[1]}}', { 'a_b_0' => '1' } ],
+	[ 'json with nothing but a null', { 'type' => 'json' },                   '{"a":null}',      { 'src' => '{"a":null}' } ],
+	[ 'json that is a lone wrapper',  { 'type' => 'json' },                   '{"$date":"x"}',   { 'src' => '{"$date":"x"}' } ],
+	)
+{
+	my ( $name, $entry, $source, $expected ) = @{$case};
+	my $compiled
+		= Log::Munger::LogProcessor->_compile_decompose( [ { %{$entry}, 'field' => 'src', 'remove' => 1 } ], {} );
+	my %captures = ( 'src' => $source );
+	Log::Munger::LogProcessor->_decompose( { 'decompose' => $compiled }, \%captures );
+	is_deeply( \%captures, $expected, 'remove: ' . $name );
+}
+
 #
 # nested mode: store the decoded structure whole under a single key
 #

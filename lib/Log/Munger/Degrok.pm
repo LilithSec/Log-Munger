@@ -1,9 +1,8 @@
 package Log::Munger::Degrok;
 
-use 5.006;
+use 5.010;
 use strict;
 use warnings;
-use Scalar::Util                qw(looks_like_number);
 use File::Slurp                 qw(read_file);
 use Hash::Merge                 ();
 use YAML::XS                    qw(Dump);
@@ -139,7 +138,7 @@ Turns a grok patterns file into the skeleton of a Log::Munger rule file.
 A grok patterns file is a list of C<NAME regexp> lines. Each one becomes a var:
 plain lines go under C<vars>, and lines that reference other patterns go under
 C<vars_templated> once they have been through L</string>. Comments and blank lines
-are dropped.
+are dropped, and any indentation is ignored.
 
 Naming what you already have as C<includes> is worth doing. Most grok patterns
 files start with their own copies of C<IP>, C<WORD>, C<HOSTNAME> and the rest, and
@@ -254,9 +253,13 @@ sub grok2rules {
 	# chomp before anything else so the regexp half of a line never carries its
 	# newline into the emitted YAML
 	chomp(@lines);
+	# an indented line would otherwise split into an empty name and the rest
+	foreach my $line (@lines) {
+		$line =~ s/^\s+//;
+	}
 	# drop comments and blank lines. A name with no regexp after it is kept so
 	# it hits the die below rather than vanishing silently
-	@lines = grep( !/^#/ && !/^\s*$/, @lines );
+	@lines = grep( !/^#/ && $_ ne '', @lines );
 
 	foreach my $line (@lines) {
 		my ( $var, $regexp ) = split( /[\ \t]+/, $line, 2 );

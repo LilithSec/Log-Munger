@@ -42,6 +42,7 @@ my $out = Log::Munger::Degrok->string( string => 'client=%{IP:client_ip}' );
 A grok patterns file is lines of `NAME regexp` (with `%{...}` references). `grok2rules`
 turns one into a Log-Munger rules-YAML skeleton: plain lines become `vars:` entries,
 lines that reference other patterns become `vars_templated:` entries (after degrokking).
+Comments, blank lines, and indentation are ignored.
 
 ```sh
 log_munger grok2rules -f /path/to/grok-patterns -i base > mypatterns.yaml
