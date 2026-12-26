@@ -25,9 +25,10 @@ Revision history for Log-Munger
         - asterisk: prefix accepts older forms (no line/function, no "in",
           no colon after thread id), dialplan Log() lines and the
           full/messages file timestamp
-        - asterisk: security events take the last LocalAddress and
-          RemoteAddress, so a forged one injected via a client-supplied
-          field no longer sets asterisk_src_ip
+        - asterisk: a RemoteAddress forged via a client-supplied field of a
+          security event no longer sets asterisk_src_ip; the last one is
+          taken where that is asterisk's own, and otherwise a line with more
+          than one yields no address
         - asterisk: Request failed accepts no method and quotes in From
         - asterisk: add chan_sip registration failure, extension not found,
           IAX2 and AMI auth failures, hacking attempt, and FreePBX unknown
@@ -150,6 +151,39 @@ Revision history for Log-Munger
           badlogin (SASL failures) and login lines
         - fail2ban: ::ffff: mapped addresses unwrapped in f2b_ip; a mapped
           subnet keeps its v6 form
+        - requires Perl 5.14
+        - renamed: pf_rule_index to pf_reason_code; galla_rule to
+          galla_rule_kind and, on usedns warnings, galla_watchers
+        - removed: cape_submit_file_kv, the fields it held now being captured
+          directly
+        - includes: the including file's vars override an include's, plain,
+          templated, or list, along with its vars_tests
+        - rules: add early, to have a rule tried ahead of every other
+        - decompose: kv takes escaped, for sources that backslash quotes
+        - decompose: remove keeps the source if nothing came out of it; json
+          takes non-ASCII records
+        - convert: nan and inf are left as they are
+        - cli: --raw no longer double-encodes UTF-8, enrich flushes each line,
+          test_rule_file exits non-zero on errors
+        - a failed load no longer breaks the object
+        - base: fix TIME, INTorFLOAT, EMAILLOCALPART, EMAILADDRESS, and
+          UNIXPATH taking what they should not
+        - many rule files: a value planted by a client no longer stands in for
+          the real address, user, or status; with no telling which is real, the
+          text is kept and neither is taken
+        - http_error_logs: a nginx line with a quote in the message and long
+          enough for a 1024 byte syslog to have cut gives no address
+        - many rule files: fix lost or wrong values, such as su failures looking
+          like successes, snmpd REFUSED being dropped, and sudo commands cut at
+          a ";"
+        - many rule files: match more of what the daemons write, checked against
+          their source where it could be had
+        - named: add the rate-limit summary lines and log-only
+        - ipfw: add fragments, protocols by number, marks, and the rest of the
+          actions
+        - sshd: add accepted hostbased logins and hardware key signature counts
+        - dovecot, samba: fix lines that took cubic time to fail
+        - misc docs, POD, and comments fixes/updates
 
 0.0.1   2026-08-23/17:00
         - init
